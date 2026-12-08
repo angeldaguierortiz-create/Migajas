@@ -13,7 +13,11 @@ import {
   RecipeIngredientDraft,
   RecipeIngredientItem,
 } from '../types/migaja';
-import { buildSeedData, resolveRecipesWithIngredients } from './seedData';
+import {
+  LEGACY_SEED_INGREDIENT_IDS,
+  LEGACY_SEED_RECIPE_IDS,
+  resolveRecipesWithIngredients,
+} from './seedData';
 
 const STORAGE_KEY = 'migaja_local_store_v1';
 
@@ -39,22 +43,30 @@ export function loadLocalSnapshot(): LocalStoreSnapshot {
         ...DEFAULT_PREFS,
         ...(parsed.prefs ?? {}),
       };
-      const ingredients = Array.isArray(parsed.ingredients) ? parsed.ingredients : [];
-      const recipes = Array.isArray(parsed.recipes) ? parsed.recipes : [];
+      let ingredients = Array.isArray(parsed.ingredients) ? parsed.ingredients : [];
+      let recipes = Array.isArray(parsed.recipes) ? parsed.recipes : [];
       const movements = Array.isArray(parsed.movements) ? parsed.movements : [];
       const cashEntries = Array.isArray(parsed.cashEntries) ? parsed.cashEntries : [];
 
-      if (!prefs.hasSeededInitialData && recipes.length === 0 && ingredients.length === 0) {
-        const seeded = buildSeedData();
-        const next: LocalStoreSnapshot = {
+      const hasOnlyUntouchedLegacySeed =
+        !prefs.hasUserActivity &&
+        movements.length === 0 &&
+        cashEntries.length === 0 &&
+        ingredients.every((i) => LEGACY_SEED_INGREDIENT_IDS.has(i.id)) &&
+        recipes.every((r) => LEGACY_SEED_RECIPE_IDS.has(r.id));
+
+      if (hasOnlyUntouchedLegacySeed && (ingredients.length > 0 || recipes.length > 0)) {
+        ingredients = [];
+        recipes = [];
+        const cleaned: LocalStoreSnapshot = {
           prefs: { ...prefs, hasSeededInitialData: true },
-          ingredients: seeded.ingredients,
-          recipes: seeded.recipes,
+          ingredients,
+          recipes,
           movements,
           cashEntries,
         };
-        saveLocalSnapshot(next);
-        return next;
+        saveLocalSnapshot(cleaned);
+        return cleaned;
       }
 
       return {
@@ -69,11 +81,10 @@ export function loadLocalSnapshot(): LocalStoreSnapshot {
     // Fallback cleanly if storage is corrupted
   }
 
-  const seeded = buildSeedData();
   const initial: LocalStoreSnapshot = {
     prefs: { ...DEFAULT_PREFS, hasSeededInitialData: true },
-    ingredients: seeded.ingredients,
-    recipes: seeded.recipes,
+    ingredients: [],
+    recipes: [],
     movements: [],
     cashEntries: [],
   };

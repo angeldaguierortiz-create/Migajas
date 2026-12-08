@@ -29,7 +29,7 @@ const PAGES: OnboardingPage[] = [
   {
     stepTitle: '3. Cuánto ganas',
     description:
-      'Separa el pago por tu mano de obra de la ganancia real de tu negocio. Ya tienes una receta de ejemplo lista.',
+      'Separa el pago por tu mano de obra de la ganancia real de tu negocio. Agrega tus insumos y crea tu primera receta.',
     highlightPill: '¡Todo listo en 30 segundos!',
     icon: PiggyBank,
   },

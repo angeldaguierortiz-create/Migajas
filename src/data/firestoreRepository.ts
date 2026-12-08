@@ -28,7 +28,7 @@ import {
   RecipeIngredientDraft,
   RecipeIngredientItem,
 } from '../types/migaja';
-import { buildSeedData, resolveRecipesWithIngredients } from './seedData';
+import { resolveRecipesWithIngredients } from './seedData';
 
 function userDocRef(uid: string) {
   if (!db) throw new Error('Firestore not initialized');
@@ -56,8 +56,6 @@ export async function ensureFirestoreSeeded(uid: string): Promise<void> {
     }
 
     const batch = writeBatch(db);
-    const now = Date.now();
-    const { ingredients, recipes } = buildSeedData(now);
 
     if (!snap.exists()) {
       batch.set(userRef, {
@@ -77,39 +75,6 @@ export async function ensureFirestoreSeeded(uid: string): Promise<void> {
         updatedAt: serverTimestamp(),
       });
     }
-
-    ingredients.forEach((ing) => {
-      const ref = doc(userColRef(uid, 'ingredients'), ing.id);
-      batch.set(ref, {
-        ownerId: uid,
-        name: ing.name.slice(0, 120),
-        kind: ing.kind,
-        currentStockBase: ing.currentStockBase,
-        minStockBase: ing.minStockBase,
-        capacityBase: ing.capacityBase,
-        costPerBaseUnitUsd: ing.costPerBaseUnitUsd,
-        gramsPerCup: ing.gramsPerCup,
-        updatedAtMs: ing.updatedAt,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    });
-
-    recipes.forEach((rec) => {
-      const ref = doc(userColRef(uid, 'recipes'), rec.id);
-      batch.set(ref, {
-        ownerId: uid,
-        name: rec.name.slice(0, 140),
-        baseYield: rec.baseYield,
-        yieldUnitName: rec.yieldUnitName.slice(0, 40),
-        laborPercent: rec.laborPercent,
-        profitMarginPercent: rec.profitMarginPercent,
-        createdAtMs: rec.createdAt,
-        items: rec.items,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    });
 
     await batch.commit();
   } catch (error) {

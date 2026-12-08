@@ -17,6 +17,7 @@ import {
   RestockIngredientDialog,
 } from './components/PantryScreen';
 import {
+  NewIngredientQuickDialog,
   RecipeEditorScreen,
   RecipeScalerScreen,
   RecipesListScreen,
@@ -63,6 +64,8 @@ function MigajaAppRoot() {
   const [showBakePickerDialog, setShowBakePickerDialog] = useState(false);
   const [restockTarget, setRestockTarget] = useState<Ingredient | null>(null);
   const [showRestockAny, setShowRestockAny] = useState(false);
+  const [showQuickCreateIngredient, setShowQuickCreateIngredient] =
+    useState(false);
   const [adjustTarget, setAdjustTarget] = useState<Ingredient | null>(null);
   const [cashDialogInitialSale, setCashDialogInitialSale] = useState<
     boolean | null
@@ -345,7 +348,14 @@ function MigajaAppRoot() {
             setShowBakePickerDialog(true);
           }
         }}
-        onBuyIngredient={() => setShowRestockAny(true)}
+        onBuyIngredient={() => {
+          if (uiState.ingredients.length === 0) {
+            setCurrentTab(MigajaTab.PANTRY);
+            setShowQuickCreateIngredient(true);
+          } else {
+            setShowRestockAny(true);
+          }
+        }}
         onRecordCash={() => setCashDialogInitialSale(true)}
       />
 
@@ -398,6 +408,16 @@ function MigajaAppRoot() {
           setRestockTarget(null);
           setShowRestockAny(false);
           showToast('Compra registrada en almacén');
+        }}
+      />
+
+      <NewIngredientQuickDialog
+        open={showQuickCreateIngredient}
+        onDismiss={() => setShowQuickCreateIngredient(false)}
+        onConfirm={async (params) => {
+          await createIngredient({ ...params, recordCash: true });
+          setShowQuickCreateIngredient(false);
+          showToast('Insumo agregado al almacén');
         }}
       />
 

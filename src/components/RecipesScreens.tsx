@@ -821,6 +821,16 @@ export const RecipeEditorScreen: React.FC<RecipeEditorScreenProps> = ({
       </div>
 
       <div className="space-y-3">
+        {rows.length === 0 && (
+          <MigajaCard containerColor="#F5EDE0">
+            <p className="text-xs text-[#7A523B] leading-relaxed">
+              {allIngredients.length === 0
+                ? 'Tu almacén está vacío. Crea tu primer insumo para agregarlo a esta receta.'
+                : 'Aún no has agregado ingredientes a esta receta.'}
+            </p>
+          </MigajaCard>
+        )}
+
         {rows.map((row, idx) => {
           const selectedIngredient =
             allIngredients.find((i) => i.id === row.ingredientId) ??
@@ -952,13 +962,20 @@ export const RecipeEditorScreen: React.FC<RecipeEditorScreenProps> = ({
               },
             ]);
           } else {
+            setTargetRowKey(null);
             setShowNewIngDialog(true);
           }
         }}
         className="w-full min-h-[46px] inline-flex items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-[#4A2511] text-sm font-bold text-[#4A2511] hover:bg-[#F5EDE0] cursor-pointer"
       >
         <Plus className="w-4 h-4" />
-        <span>Agregar otro ingrediente</span>
+        <span>
+          {allIngredients.length === 0
+            ? 'Crear primer insumo'
+            : rows.length === 0
+            ? 'Agregar ingrediente'
+            : 'Agregar otro ingrediente'}
+        </span>
       </button>
 
       <button
