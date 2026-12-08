@@ -1,0 +1,6 @@
+{
+  "name": "Migaja — Desserts Factory",
+  "description": "Calculadora de costos, escalador de tandas, almacén y caja en doble moneda ($ y Bs. BCV) para tu repostería artesanal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

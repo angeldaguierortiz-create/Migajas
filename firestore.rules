@@ -1,0 +1,378 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function hasValidOptionalNumber(data, field) {
+      return !(field in data) || (data[field] is number);
+    }
+
+    // Entity validation blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'bcvRate',
+          'isManualRateOverride',
+          'onboardingCompleted',
+          'backupBannerDismissed',
+          'hasSeededInitialData',
+          'hasUserActivity',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'bcvRate',
+          'isManualRateOverride',
+          'lastBcvSyncTimestamp',
+          'lastBcvOfficialSourceDate',
+          'onboardingCompleted',
+          'backupBannerDismissed',
+          'hasSeededInitialData',
+          'hasUserActivity',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.bcvRate is number && data.bcvRate > 0
+        && data.isManualRateOverride is bool
+        && hasValidOptionalNumber(data, 'lastBcvSyncTimestamp')
+        && hasValidOptionalString(data, 'lastBcvOfficialSourceDate', 64)
+        && data.onboardingCompleted is bool
+        && data.backupBannerDismissed is bool
+        && data.hasSeededInitialData is bool
+        && data.hasUserActivity is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIngredient(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'kind',
+          'currentStockBase',
+          'minStockBase',
+          'capacityBase',
+          'costPerBaseUnitUsd',
+          'gramsPerCup',
+          'updatedAtMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'kind',
+          'currentStockBase',
+          'minStockBase',
+          'capacityBase',
+          'costPerBaseUnitUsd',
+          'previousCostPerBaseUnitUsd',
+          'gramsPerCup',
+          'updatedAtMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.kind in ['SOLID_G', 'LIQUID_ML', 'UNIT']
+        && data.currentStockBase is number && data.currentStockBase >= 0
+        && data.minStockBase is number && data.minStockBase >= 0
+        && data.capacityBase is number && data.capacityBase >= 0
+        && data.costPerBaseUnitUsd is number && data.costPerBaseUnitUsd >= 0
+        && hasValidOptionalNumber(data, 'previousCostPerBaseUnitUsd')
+        && data.gramsPerCup is number && data.gramsPerCup > 0
+        && data.updatedAtMs is number
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRecipe(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'baseYield',
+          'yieldUnitName',
+          'laborPercent',
+          'profitMarginPercent',
+          'createdAtMs',
+          'items',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'baseYield',
+          'yieldUnitName',
+          'laborPercent',
+          'profitMarginPercent',
+          'customSellingPriceUsd',
+          'createdAtMs',
+          'lastBakedAtMs',
+          'items',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && data.baseYield is number && data.baseYield >= 1
+        && data.yieldUnitName is string && data.yieldUnitName.size() >= 1 && data.yieldUnitName.size() <= 40
+        && data.laborPercent is number && data.laborPercent >= 0
+        && data.profitMarginPercent is number && data.profitMarginPercent >= 0
+        && hasValidOptionalNumber(data, 'customSellingPriceUsd')
+        && data.createdAtMs is number
+        && hasValidOptionalNumber(data, 'lastBakedAtMs')
+        && data.items is list
+        && data.items.size() <= 50
+        && (
+          data.items.size() == 0
+          || (
+            data.items[0] is map
+            && data.items[0].keys().hasAll(['ingredientId', 'inputQuantity', 'inputUnit', 'baseQuantity'])
+            && data.items[0].ingredientId is string
+            && data.items[0].ingredientId.size() <= 128
+            && data.items[0].inputQuantity is number
+            && data.items[0].inputUnit in ['GRAMS', 'MILLILITERS', 'CUP', 'TABLESPOON', 'TEASPOON', 'UNIT']
+            && data.items[0].baseQuantity is number
+          )
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryMovement(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'ingredientNameSnapshot',
+          'type',
+          'quantityDeltaBase',
+          'unitLabel',
+          'amountUsd',
+          'bcvRateSnapshot',
+          'note',
+          'timestamp',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'ingredientId',
+          'ingredientNameSnapshot',
+          'recipeId',
+          'recipeNameSnapshot',
+          'type',
+          'quantityDeltaBase',
+          'unitLabel',
+          'amountUsd',
+          'bcvRateSnapshot',
+          'note',
+          'timestamp',
+          'createdAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && hasValidOptionalString(data, 'ingredientId', 128)
+        && data.ingredientNameSnapshot is string && data.ingredientNameSnapshot.size() >= 1 && data.ingredientNameSnapshot.size() <= 120
+        && hasValidOptionalString(data, 'recipeId', 128)
+        && hasValidOptionalString(data, 'recipeNameSnapshot', 140)
+        && data.type in ['PURCHASE', 'BAKE', 'ADJUSTMENT']
+        && data.quantityDeltaBase is number
+        && data.unitLabel is string && data.unitLabel.size() >= 1 && data.unitLabel.size() <= 20
+        && data.amountUsd is number && data.amountUsd >= 0
+        && data.bcvRateSnapshot is number && data.bcvRateSnapshot > 0
+        && data.note is string && data.note.size() <= 200
+        && data.timestamp is number
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCashEntry(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'type',
+          'title',
+          'categoryLabel',
+          'amountUsd',
+          'bcvRateSnapshot',
+          'timestamp',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'type',
+          'title',
+          'categoryLabel',
+          'amountUsd',
+          'bcvRateSnapshot',
+          'recipeId',
+          'recipeNameSnapshot',
+          'ingredientId',
+          'timestamp',
+          'createdAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.type in ['SALE', 'INGREDIENT_PURCHASE', 'EXTRA_EXPENSE', 'LABOR_ACCRUAL']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.categoryLabel is string && data.categoryLabel.size() >= 1 && data.categoryLabel.size() <= 80
+        && data.amountUsd is number && data.amountUsd > 0
+        && data.bcvRateSnapshot is number && data.bcvRateSnapshot > 0
+        && hasValidOptionalString(data, 'recipeId', 128)
+        && hasValidOptionalString(data, 'recipeNameSnapshot', 140)
+        && hasValidOptionalString(data, 'ingredientId', 128)
+        && data.timestamp is number
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['bcvRate', 'isManualRateOverride', 'lastBcvSyncTimestamp', 'lastBcvOfficialSourceDate', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['onboardingCompleted', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['backupBannerDismissed', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['hasSeededInitialData', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['hasUserActivity', 'updatedAt'])
+        );
+
+      allow delete: if false;
+
+      match /ingredients/{ingredientId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(ingredientId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(ingredientId)
+          && isValidIngredient(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(ingredientId)
+          && isValidIngredient(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['currentStockBase', 'capacityBase', 'costPerBaseUnitUsd', 'previousCostPerBaseUnitUsd', 'updatedAtMs', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['currentStockBase', 'capacityBase', 'updatedAtMs', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['currentStockBase', 'updatedAtMs', 'updatedAt'])
+          );
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(ingredientId);
+      }
+
+      match /recipes/{recipeId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(recipeId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(recipeId)
+          && isValidRecipe(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(recipeId)
+          && isValidRecipe(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'baseYield', 'yieldUnitName', 'laborPercent', 'profitMarginPercent', 'items', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['laborPercent', 'profitMarginPercent', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['lastBakedAtMs', 'updatedAt'])
+          );
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(recipeId);
+      }
+
+      match /movements/{movementId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(movementId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(movementId)
+          && isValidInventoryMovement(incoming(), userId)
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(movementId);
+      }
+
+      match /cashEntries/{entryId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(entryId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(entryId)
+          && isValidCashEntry(incoming(), userId)
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(entryId);
+      }
+    }
+  }
+}

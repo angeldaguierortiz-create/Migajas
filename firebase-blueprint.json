@@ -1,0 +1,181 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Preferencias y estado de sincronización BCV privados del usuario",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bcvRate": { "type": "number" },
+        "isManualRateOverride": { "type": "boolean" },
+        "lastBcvSyncTimestamp": { "type": "number" },
+        "lastBcvOfficialSourceDate": { "type": "string", "maxLength": 64 },
+        "onboardingCompleted": { "type": "boolean" },
+        "backupBannerDismissed": { "type": "boolean" },
+        "hasSeededInitialData": { "type": "boolean" },
+        "hasUserActivity": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "bcvRate",
+        "isManualRateOverride",
+        "onboardingCompleted",
+        "backupBannerDismissed",
+        "hasSeededInitialData",
+        "hasUserActivity",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Ingredient": {
+      "title": "Ingredient",
+      "description": "Insumo del almacén con unidad base, stock y costo unitario en USD",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "kind": { "type": "string", "enum": ["SOLID_G", "LIQUID_ML", "UNIT"] },
+        "currentStockBase": { "type": "number" },
+        "minStockBase": { "type": "number" },
+        "capacityBase": { "type": "number" },
+        "costPerBaseUnitUsd": { "type": "number" },
+        "previousCostPerBaseUnitUsd": { "type": "number" },
+        "gramsPerCup": { "type": "number" },
+        "updatedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "kind",
+        "currentStockBase",
+        "minStockBase",
+        "capacityBase",
+        "costPerBaseUnitUsd",
+        "gramsPerCup",
+        "updatedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Recipe": {
+      "title": "Recipe",
+      "description": "Receta de repostería con rendimiento base, porcentajes e ingredientes",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "baseYield": { "type": "number" },
+        "yieldUnitName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "laborPercent": { "type": "number" },
+        "profitMarginPercent": { "type": "number" },
+        "customSellingPriceUsd": { "type": "number" },
+        "createdAtMs": { "type": "number" },
+        "lastBakedAtMs": { "type": "number" },
+        "items": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "baseYield",
+        "yieldUnitName",
+        "laborPercent",
+        "profitMarginPercent",
+        "createdAtMs",
+        "items",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InventoryMovement": {
+      "title": "InventoryMovement",
+      "description": "Registro histórico de entrada, horneado o ajuste de inventario con tasa BCV congelada",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ingredientId": { "type": "string", "maxLength": 128 },
+        "ingredientNameSnapshot": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "recipeId": { "type": "string", "maxLength": 128 },
+        "recipeNameSnapshot": { "type": "string", "maxLength": 140 },
+        "type": { "type": "string", "enum": ["PURCHASE", "BAKE", "ADJUSTMENT"] },
+        "quantityDeltaBase": { "type": "number" },
+        "unitLabel": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "amountUsd": { "type": "number" },
+        "bcvRateSnapshot": { "type": "number" },
+        "note": { "type": "string", "maxLength": 200 },
+        "timestamp": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "ingredientNameSnapshot",
+        "type",
+        "quantityDeltaBase",
+        "unitLabel",
+        "amountUsd",
+        "bcvRateSnapshot",
+        "note",
+        "timestamp",
+        "createdAt"
+      ]
+    },
+    "CashEntry": {
+      "title": "CashEntry",
+      "description": "Movimiento de caja (venta, compra, gasto extra o mano de obra devengada) con tasa BCV congelada",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": {
+          "type": "string",
+          "enum": ["SALE", "INGREDIENT_PURCHASE", "EXTRA_EXPENSE", "LABOR_ACCRUAL"]
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "categoryLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "amountUsd": { "type": "number" },
+        "bcvRateSnapshot": { "type": "number" },
+        "recipeId": { "type": "string", "maxLength": 128 },
+        "recipeNameSnapshot": { "type": "string", "maxLength": 140 },
+        "ingredientId": { "type": "string", "maxLength": 128 },
+        "timestamp": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "type",
+        "title",
+        "categoryLabel",
+        "amountUsd",
+        "bcvRateSnapshot",
+        "timestamp",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Preferencias privadas del usuario y estado de tasa BCV"
+    },
+    "/users/{userId}/ingredients/{ingredientId}": {
+      "schema": { "$ref": "#/entities/Ingredient" },
+      "description": "Insumos del almacén pertenecientes al usuario"
+    },
+    "/users/{userId}/recipes/{recipeId}": {
+      "schema": { "$ref": "#/entities/Recipe" },
+      "description": "Recetas pertenecientes al usuario"
+    },
+    "/users/{userId}/movements/{movementId}": {
+      "schema": { "$ref": "#/entities/InventoryMovement" },
+      "description": "Historial de movimientos de inventario pertenecientes al usuario"
+    },
+    "/users/{userId}/cashEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/CashEntry" },
+      "description": "Movimientos de caja pertenecientes al usuario"
+    }
+  }
+}
