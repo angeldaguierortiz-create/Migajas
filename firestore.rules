@@ -37,6 +37,14 @@ service cloud.firestore {
       return !(field in data) || (data[field] is number);
     }
 
+    function hasValidOptionalPositiveNumber(data, field) {
+      return !(field in data) || (data[field] is number && data[field] > 0);
+    }
+
+    function hasValidOptionalBool(data, field) {
+      return !(field in data) || (data[field] is bool);
+    }
+
     // Entity validation blueprints
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll([
@@ -102,6 +110,7 @@ service cloud.firestore {
           'costPerBaseUnitUsd',
           'previousCostPerBaseUnitUsd',
           'gramsPerCup',
+          'isArchived',
           'updatedAtMs',
           'createdAt',
           'updatedAt'
@@ -117,6 +126,7 @@ service cloud.firestore {
         && data.costPerBaseUnitUsd is number && data.costPerBaseUnitUsd >= 0
         && hasValidOptionalNumber(data, 'previousCostPerBaseUnitUsd')
         && data.gramsPerCup is number && data.gramsPerCup > 0
+        && hasValidOptionalBool(data, 'isArchived')
         && data.updatedAtMs is number
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -145,6 +155,7 @@ service cloud.firestore {
           'customSellingPriceUsd',
           'createdAtMs',
           'lastBakedAtMs',
+          'portionWeightGrams',
           'items',
           'createdAt',
           'updatedAt'
@@ -160,6 +171,7 @@ service cloud.firestore {
         && hasValidOptionalNumber(data, 'customSellingPriceUsd')
         && data.createdAtMs is number
         && hasValidOptionalNumber(data, 'lastBakedAtMs')
+        && hasValidOptionalPositiveNumber(data, 'portionWeightGrams')
         && data.items is list
         && data.items.size() <= 50
         && (
@@ -311,6 +323,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['currentStockBase', 'capacityBase', 'costPerBaseUnitUsd', 'previousCostPerBaseUnitUsd', 'updatedAtMs', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['currentStockBase', 'capacityBase', 'updatedAtMs', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['currentStockBase', 'updatedAtMs', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['isArchived', 'updatedAtMs', 'updatedAt'])
           );
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(ingredientId);
@@ -336,7 +349,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'baseYield', 'yieldUnitName', 'laborPercent', 'profitMarginPercent', 'items', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'baseYield', 'yieldUnitName', 'laborPercent', 'profitMarginPercent', 'portionWeightGrams', 'items', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['laborPercent', 'profitMarginPercent', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['lastBakedAtMs', 'updatedAt'])
           );

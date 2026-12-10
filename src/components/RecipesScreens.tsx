@@ -5,12 +5,15 @@ import {
   Check,
   CheckCircle2,
   Cookie,
+  Copy,
   Flame,
   Pencil,
   Plus,
+  Scale,
   Trash2,
 } from 'lucide-react';
 import { MigajaUiState } from '../context/MigajaContext';
+import { CurrencyFormatter } from '../domain/currencyFormatter';
 import { RecipeCostCalculator } from '../domain/recipeCostCalculator';
 import { UnitConverter } from '../domain/unitConverter';
 import {
@@ -19,6 +22,7 @@ import {
   INGREDIENT_KIND_META,
   Ingredient,
   IngredientKind,
+  PantryInputUnit,
   RecipeIngredientDraft,
   RecipeWithIngredients,
 } from '../types/migaja';
@@ -34,14 +38,17 @@ interface RecipesListScreenProps {
   uiState: MigajaUiState;
   onOpenRecipe: (id: string) => void;
   onCreateRecipe: () => void;
+  onGoToPantry?: () => void;
 }
 
 export const RecipesListScreen: React.FC<RecipesListScreenProps> = ({
   uiState,
   onOpenRecipe,
   onCreateRecipe,
+  onGoToPantry,
 }) => {
   const bcvRate = uiState.prefs.bcvRate;
+  const hasActiveIngredients = uiState.ingredients.some((i) => !i.isArchived);
 
   return (
     <div className="px-4 pt-4 pb-28 space-y-3.5">
@@ -51,7 +58,7 @@ export const RecipesListScreen: React.FC<RecipesListScreenProps> = ({
             Recetas y Escalador
           </h1>
           <p className="text-[13px] text-[#7A523B] mt-0.5">
-            Toca una receta para calcular tandas y hornear
+            Toca una receta para escalar unidades o peso y hornear
           </p>
         </div>
         <button
@@ -66,12 +73,28 @@ export const RecipesListScreen: React.FC<RecipesListScreenProps> = ({
       </div>
 
       {uiState.recipeBreakdowns.length === 0 ? (
-        <CookieEmptyState
-          title="Tu recetario está vacío"
-          subtitle="Agrega tu primera receta de galletas o postres usando tazas, cucharadas o gramos."
-          actionLabel="Crear primera receta"
-          onActionClick={onCreateRecipe}
-        />
+        <div className="space-y-3">
+          <CookieEmptyState
+            title="Tu recetario está vacío"
+            subtitle={
+              hasActiveIngredients
+                ? 'Paso 2: Ya tienes insumos en tu almacén. Crea tu primera receta usando tazas, cucharadas o gramos.'
+                : 'Paso 1: Registra primero tus insumos en Almacén (harina, azúcar, huevos). Paso 2: Crea tu primera receta para calcular costos y peso por unidad.'
+            }
+            actionLabel="Crear primera receta"
+            onActionClick={onCreateRecipe}
+          />
+          {!hasActiveIngredients && onGoToPantry && (
+            <button
+              type="button"
+              onClick={onGoToPantry}
+              data-testid="recipes_empty_go_pantry_button"
+              className="w-full min-h-[46px] rounded-2xl bg-[#4A2511] text-white text-sm font-bold hover:bg-[#3A1C0D] transition-colors cursor-pointer"
+            >
+              Paso 1: Ir a Almacén a registrar insumos
+            </button>
+          )}
+        </div>
       ) : (
         <div className="space-y-3.5">
           {uiState.recipeBreakdowns.map((bd) => (
@@ -89,8 +112,10 @@ export const RecipesListScreen: React.FC<RecipesListScreenProps> = ({
                     <div className="text-base font-bold text-[#4A2511] leading-snug line-clamp-2">
                       {bd.recipeName}
                     </div>
-                    <div className="text-xs text-[#7A523B]">
-                      Tanda base: {bd.baseYield} {bd.yieldUnitName}
+                    <div className="text-xs text-[#7A523B] tabular-nums">
+                      Tanda base: {bd.baseYield} {bd.yieldUnitName} · ~
+                      {UnitConverter.formatPortionWeightShort(bd.basePortionWeightGrams)}{' '}
+                      c/u
                     </div>
                   </div>
                 </div>
@@ -157,7 +182,12 @@ interface RecipeScalerScreenProps {
   onBack: () => void;
   onEditRecipe: (id: string) => void;
   onUpdatePricing: (laborPercent: number, marginPercent: number) => void;
-  onBakeBatch: (targetUnits: number, laborPercent: number) => void;
+  onBakeBatch: (
+    targetUnits: number,
+    laborPercent: number,
+    targetPortionWeightGrams: number
+  ) => void;
+  onNotify?: (msg: string) => void;
 }
 
 export const RecipeScalerScreen: React.FC<RecipeScalerScreenProps> = ({
@@ -167,10 +197,24 @@ export const RecipeScalerScreen: React.FC<RecipeScalerScreenProps> = ({
   onEditRecipe,
   onUpdatePricing,
   onBakeBatch,
+  onNotify,
 }) => {
   const baseYield = Math.max(1, recipeWithIngredients.recipe.baseYield);
 
+  const baseBreakdown = useMemo(
+    () => RecipeCostCalculator.calculate(recipeWithIngredients),
+    [recipeWithIngredients]
+  );
+  const basePortionGrams = baseBreakdown.basePortionWeightGrams;
+  const formatPortionNum = (g: number) => {
+    const rounded = Math.round(g * 10) / 10;
+    return rounded % 1 === 0 ? String(Math.trunc(rounded)) : rounded.toFixed(1);
+  };
+
   const [targetUnitsText, setTargetUnitsText] = useState(String(baseYield));
+  const [targetPortionWeightText, setTargetPortionWeightText] = useState(
+    formatPortionNum(basePortionGrams)
+  );
   const [laborPercentText, setLaborPercentText] = useState(
     String(Math.round(recipeWithIngredients.recipe.laborPercent))
   );
@@ -178,9 +222,11 @@ export const RecipeScalerScreen: React.FC<RecipeScalerScreenProps> = ({
     String(Math.round(recipeWithIngredients.recipe.profitMarginPercent))
   );
   const [showMissingStockDialog, setShowMissingStockDialog] = useState(false);
+  const [copiedMode, setCopiedMode] = useState<'ALL' | 'MISSING' | null>(null);
 
   useEffect(() => {
     setTargetUnitsText(String(Math.max(1, recipeWithIngredients.recipe.baseYield)));
+    setTargetPortionWeightText(formatPortionNum(basePortionGrams));
     setLaborPercentText(
       String(Math.round(recipeWithIngredients.recipe.laborPercent))
     );
@@ -192,6 +238,7 @@ export const RecipeScalerScreen: React.FC<RecipeScalerScreenProps> = ({
     recipeWithIngredients.recipe.baseYield,
     recipeWithIngredients.recipe.laborPercent,
     recipeWithIngredients.recipe.profitMarginPercent,
+    basePortionGrams,
   ]);
 
   const parsedTarget = Number.parseInt(targetUnitsText, 10);
@@ -199,6 +246,12 @@ export const RecipeScalerScreen: React.FC<RecipeScalerScreenProps> = ({
     5000,
     Math.max(1, Number.isNaN(parsedTarget) ? baseYield : parsedTarget)
   );
+  const parsedPortionWeight = Number(targetPortionWeightText.replace(',', '.'));
+  const targetPortionWeightGrams =
+    !Number.isNaN(parsedPortionWeight) && parsedPortionWeight > 0
+      ? Math.min(5000, Math.max(1, parsedPortionWeight))
+      : basePortionGrams;
+
   const parsedLabor = Number(laborPercentText.replace(',', '.'));
   const laborPct = Math.min(
     300,
@@ -226,9 +279,16 @@ export const RecipeScalerScreen: React.FC<RecipeScalerScreenProps> = ({
         recipeWithIngredients,
         targetUnits,
         laborPct,
-        marginPct
+        marginPct,
+        targetPortionWeightGrams
       ),
-    [recipeWithIngredients, targetUnits, laborPct, marginPct]
+    [
+      recipeWithIngredients,
+      targetUnits,
+      laborPct,
+      marginPct,
+      targetPortionWeightGrams,
+    ]
   );
 
   const scalePresets = [
@@ -237,6 +297,10 @@ export const RecipeScalerScreen: React.FC<RecipeScalerScreenProps> = ({
     { label: 'x2', units: baseYield * 2 },
     { label: 'x3', units: baseYield * 3 },
   ];
+
+  const quickPortionWeights = Array.from(
+    new Set([Math.round(basePortionGrams * 10) / 10, 20, 30, 50, 80])
+  ).sort((a, b) => a - b);
 
   const unitSingular =
     breakdown.yieldUnitName.replace(/s+$/, '') || 'und';
@@ -259,8 +323,9 @@ export const RecipeScalerScreen: React.FC<RecipeScalerScreenProps> = ({
             <h1 className="font-display text-xl font-semibold text-[#4A2511] leading-tight line-clamp-2">
               {breakdown.recipeName}
             </h1>
-            <p className="text-xs text-[#7A523B]">
-              Receta base: {baseYield} {breakdown.yieldUnitName}
+            <p className="text-xs text-[#7A523B] tabular-nums">
+              Receta base: {baseYield} {breakdown.yieldUnitName} · ~
+              {UnitConverter.formatPortionWeightShort(basePortionGrams)} c/u
             </p>
           </div>
         </div>
@@ -302,23 +367,103 @@ export const RecipeScalerScreen: React.FC<RecipeScalerScreenProps> = ({
           })}
         </div>
 
-        <div className="mt-3">
-          <label className="block text-xs font-semibold text-[#7A523B] mb-1">
-            Cantidad exacta de {breakdown.yieldUnitName}
-          </label>
-          <input
-            type="text"
-            inputMode="numeric"
-            value={targetUnitsText}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (/^\d*$/.test(v) && v.length <= 4) {
-                setTargetUnitsText(v);
-              }
-            }}
-            data-testid="scaler_units_input"
-            className="w-full rounded-xl border-[1.5px] border-[#4A2511]/40 focus:border-[#4A2511] bg-white px-3 py-2.5 text-sm font-bold text-[#4A2511] outline-none tabular-nums"
-          />
+        <div className="grid grid-cols-2 gap-2.5 mt-3">
+          <div>
+            <label className="block text-xs font-semibold text-[#7A523B] mb-1">
+              Cantidad ({breakdown.yieldUnitName})
+            </label>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={targetUnitsText}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (/^\d*$/.test(v) && v.length <= 4) {
+                  setTargetUnitsText(v);
+                }
+              }}
+              data-testid="scaler_units_input"
+              className="w-full rounded-xl border-[1.5px] border-[#4A2511]/40 focus:border-[#4A2511] bg-white px-3 py-2.5 text-sm font-bold text-[#4A2511] outline-none tabular-nums"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#7A523B] mb-1">
+              Peso por unidad (g)
+            </label>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={targetPortionWeightText}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (/^\d*[.,]?\d*$/.test(v) && v.length <= 6) {
+                  setTargetPortionWeightText(v);
+                }
+              }}
+              data-testid="scaler_portion_weight_input"
+              className="w-full rounded-xl border-[1.5px] border-[#4A2511]/40 focus:border-[#4A2511] bg-white px-3 py-2.5 text-sm font-bold text-[#4A2511] outline-none tabular-nums"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+          {quickPortionWeights.map((w) => {
+            const isBase = Math.abs(w - basePortionGrams) < 0.05;
+            const selected = Math.abs(targetPortionWeightGrams - w) < 0.05;
+            return (
+              <button
+                key={w}
+                type="button"
+                onClick={() => setTargetPortionWeightText(formatPortionNum(w))}
+                className={`px-2.5 py-1.5 min-h-[34px] rounded-xl text-xs font-semibold border transition-colors cursor-pointer tabular-nums ${
+                  selected
+                    ? 'bg-[#4A2511] text-white border-[#4A2511]'
+                    : 'bg-white text-[#4A2511] border-[#4A2511]/30 hover:bg-[#E5A96F]/20'
+                }`}
+              >
+                {isBase
+                  ? `Base (${UnitConverter.formatPortionWeightShort(w)})`
+                  : `${w} g`}
+              </button>
+            );
+          })}
+        </div>
+
+      </MigajaCard>
+
+      {/* Tarjeta destacada: Peso total de la mezcla */}
+      <MigajaCard
+        containerColor="#FFFFFF"
+        borderColor="#C67D3B"
+        testId="scaler_total_weight_card"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-full bg-[#F5EDE0] border border-[#4A2511]/40 flex items-center justify-center shrink-0">
+              <Scale className="w-5 h-5 text-[#C67D3B]" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-[#7A523B]">
+                Peso total de la mezcla
+              </div>
+              <div className="text-xs text-[#7A523B] tabular-nums truncate">
+                {targetUnits} {breakdown.yieldUnitName} ×{' '}
+                {UnitConverter.formatPortionWeightShort(
+                  breakdown.targetPortionWeightGrams
+                )}{' '}
+                c/u
+              </div>
+            </div>
+          </div>
+          <div className="text-right shrink-0">
+            <div
+              data-testid="scaler_total_weight_value"
+              className="font-display text-lg font-bold text-[#4A2511] tabular-nums"
+            >
+              {UnitConverter.formatWeightGrams(breakdown.targetBatchWeightGrams)}
+            </div>
+          </div>
         </div>
       </MigajaCard>
 
@@ -451,10 +596,155 @@ export const RecipeScalerScreen: React.FC<RecipeScalerScreenProps> = ({
         </div>
       </MigajaCard>
 
-      {/* Ingredientes necesarios */}
-      <h2 className="text-base font-bold text-[#4A2511]">
-        Ingredientes necesarios ({breakdown.lines.length})
-      </h2>
+      {/* Ingredientes necesarios y botón copiar lista */}
+      <div className="space-y-2.5 pt-1">
+        <h2 className="text-base font-bold text-[#4A2511]">
+          Ingredientes necesarios ({breakdown.lines.length})
+        </h2>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              const linesText = breakdown.lines.map((line) => {
+                const householdText = UnitConverter.formatInputQuantity(
+                  line.inputQuantityScaled,
+                  line.inputUnit
+                );
+                const baseText = UnitConverter.formatBaseWithLargeUnit(
+                  line.requiredBaseQuantity,
+                  line.ingredient.kind
+                );
+                const isDirectBaseUnit =
+                  (line.ingredient.kind === IngredientKind.SOLID_G &&
+                    line.inputUnit === HouseholdUnit.GRAMS) ||
+                  (line.ingredient.kind === IngredientKind.LIQUID_ML &&
+                    line.inputUnit === HouseholdUnit.MILLILITERS) ||
+                  (line.ingredient.kind === IngredientKind.UNIT &&
+                    line.inputUnit === HouseholdUnit.UNIT);
+                const qtyText = isDirectBaseUnit
+                  ? baseText
+                  : `${householdText} · ${baseText}`;
+                return `• ${line.ingredient.name}: ${qtyText}`;
+              });
+
+              const summary = [
+                `*${breakdown.recipeName}*`,
+                `Pedido: ${targetUnits} ${breakdown.yieldUnitName} × ${UnitConverter.formatPortionWeightShort(
+                  breakdown.targetPortionWeightGrams
+                )} c/u`,
+                `Peso total de la mezcla: ${UnitConverter.formatWeightGrams(
+                  breakdown.targetBatchWeightGrams
+                )}`,
+                '',
+                '*Ingredientes necesarios:*',
+                ...linesText,
+                '',
+                `*Costo estimado:* ${CurrencyFormatter.formatUsd(
+                  breakdown.totalProductionCostUsd
+                )} (${CurrencyFormatter.formatBs(
+                  breakdown.totalProductionCostUsd,
+                  bcvRate
+                )})`,
+                `Precio sugerido tanda: ${CurrencyFormatter.formatUsd(
+                  breakdown.suggestedBatchPriceUsd
+                )} (${CurrencyFormatter.formatBs(
+                  breakdown.suggestedBatchPriceUsd,
+                  bcvRate
+                )})`,
+              ].join('\n');
+
+              try {
+                if (navigator.clipboard?.writeText) {
+                  await navigator.clipboard.writeText(summary);
+                } else {
+                  const ta = document.createElement('textarea');
+                  ta.value = summary;
+                  ta.style.position = 'fixed';
+                  ta.style.opacity = '0';
+                  document.body.appendChild(ta);
+                  ta.select();
+                  document.execCommand('copy');
+                  document.body.removeChild(ta);
+                }
+                setCopiedMode('ALL');
+                onNotify?.('Lista copiada');
+                window.setTimeout(() => setCopiedMode(null), 2500);
+              } catch {
+                onNotify?.('No se pudo copiar la lista');
+              }
+            }}
+            data-testid="copy_ingredients_list_button"
+            className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#F5EDE0] border-[1.5px] border-[#4A2511] text-sm font-bold text-[#4A2511] hover:bg-[#E5A96F]/30 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {copiedMode === 'ALL' ? (
+              <Check className="w-4 h-4 text-[#16A34A] shrink-0" />
+            ) : (
+              <Copy className="w-4 h-4 shrink-0" />
+            )}
+            <span>
+              {copiedMode === 'ALL'
+                ? 'Lista copiada'
+                : 'Copiar lista para comprar / pesar'}
+            </span>
+          </button>
+
+          {breakdown.missingLines.length > 0 && (
+            <button
+              type="button"
+              onClick={async () => {
+                const missingText = breakdown.missingLines.map(
+                  (line) =>
+                    `• ${line.ingredient.name}: falta ${UnitConverter.formatBaseWithLargeUnit(
+                      line.missingBaseQuantity,
+                      line.ingredient.kind
+                    )}`
+                );
+                const summary = [
+                  `*Faltantes para ${breakdown.recipeName}*`,
+                  `Pedido: ${targetUnits} ${breakdown.yieldUnitName} × ${UnitConverter.formatPortionWeightShort(
+                    breakdown.targetPortionWeightGrams
+                  )} c/u`,
+                  '',
+                  '*Por comprar:*',
+                  ...missingText,
+                ].join('\n');
+
+                try {
+                  if (navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(summary);
+                  } else {
+                    const ta = document.createElement('textarea');
+                    ta.value = summary;
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(ta);
+                  }
+                  setCopiedMode('MISSING');
+                  onNotify?.('Lista copiada');
+                  window.setTimeout(() => setCopiedMode(null), 2500);
+                } catch {
+                  onNotify?.('No se pudo copiar la lista');
+                }
+              }}
+              data-testid="copy_missing_ingredients_button"
+              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#FEF3C7] border border-[#D97706] text-xs font-bold text-[#4A2511] hover:bg-[#FDE68A] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {copiedMode === 'MISSING' ? (
+                <Check className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>
+                {copiedMode === 'MISSING' ? 'Copiado' : 'Solo faltantes'}
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
 
       <div className="space-y-2.5">
         {breakdown.lines.map((line) => {
@@ -463,10 +753,17 @@ export const RecipeScalerScreen: React.FC<RecipeScalerScreenProps> = ({
             line.inputQuantityScaled,
             line.inputUnit
           );
-          const baseText = UnitConverter.formatBaseQuantity(
+          const baseText = UnitConverter.formatBaseWithLargeUnit(
             line.requiredBaseQuantity,
             line.ingredient.kind
           );
+          const isDirectBaseUnit =
+            (line.ingredient.kind === IngredientKind.SOLID_G &&
+              line.inputUnit === HouseholdUnit.GRAMS) ||
+            (line.ingredient.kind === IngredientKind.LIQUID_ML &&
+              line.inputUnit === HouseholdUnit.MILLILITERS) ||
+            (line.ingredient.kind === IngredientKind.UNIT &&
+              line.inputUnit === HouseholdUnit.UNIT);
 
           return (
             <MigajaCard
@@ -479,10 +776,8 @@ export const RecipeScalerScreen: React.FC<RecipeScalerScreenProps> = ({
                   <div className="text-sm font-semibold text-[#4A2511]">
                     {line.ingredient.name}
                   </div>
-                  <div className="text-sm font-bold text-[#4A2511]">
-                    {householdText === baseText
-                      ? baseText
-                      : `${householdText} (${baseText})`}
+                  <div className="text-sm font-bold text-[#4A2511] tabular-nums">
+                    {isDirectBaseUnit ? baseText : `${householdText} · ${baseText}`}
                   </div>
                   <div className="flex items-center gap-1 mt-0.5">
                     {missing ? (
@@ -491,16 +786,16 @@ export const RecipeScalerScreen: React.FC<RecipeScalerScreenProps> = ({
                       <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
                     )}
                     <span
-                      className={`text-xs ${
+                      className={`text-xs tabular-nums ${
                         missing ? 'text-[#DC2626] font-medium' : 'text-[#16A34A]'
                       }`}
                     >
                       {missing
-                        ? `Faltan ${UnitConverter.formatBaseQuantity(
+                        ? `Faltan ${UnitConverter.formatBaseWithLargeUnit(
                             line.missingBaseQuantity,
                             line.ingredient.kind
                           )} en almacén`
-                        : `En almacén: ${UnitConverter.formatBaseQuantity(
+                        : `En almacén: ${UnitConverter.formatBaseWithLargeUnit(
                             line.availableBaseQuantity,
                             line.ingredient.kind
                           )}`}
@@ -527,7 +822,7 @@ export const RecipeScalerScreen: React.FC<RecipeScalerScreenProps> = ({
           if (breakdown.missingLines.length > 0) {
             setShowMissingStockDialog(true);
           } else {
-            onBakeBatch(targetUnits, laborPct);
+            onBakeBatch(targetUnits, laborPct, targetPortionWeightGrams);
           }
         }}
         data-testid="bake_batch_button"
@@ -535,7 +830,11 @@ export const RecipeScalerScreen: React.FC<RecipeScalerScreenProps> = ({
       >
         <Flame className="w-5 h-5" />
         <span>
-          Hornear esta tanda ({targetUnits} {breakdown.yieldUnitName})
+          Hornear esta tanda ({targetUnits} {breakdown.yieldUnitName} ·{' '}
+          {UnitConverter.formatPortionWeightShort(
+            breakdown.targetPortionWeightGrams
+          )}{' '}
+          c/u)
         </span>
       </button>
 
@@ -577,7 +876,7 @@ export const RecipeScalerScreen: React.FC<RecipeScalerScreenProps> = ({
                 type="button"
                 onClick={() => {
                   setShowMissingStockDialog(false);
-                  onBakeBatch(targetUnits, laborPct);
+                  onBakeBatch(targetUnits, laborPct, targetPortionWeightGrams);
                 }}
                 data-testid="confirm_bake_with_missing_button"
                 className="px-4 py-2.5 min-h-[44px] rounded-xl bg-[#4A2511] text-white text-sm font-bold cursor-pointer"
@@ -620,6 +919,7 @@ interface RecipeEditorScreenProps {
     yieldUnitName: string;
     laborPercent: number;
     profitMarginPercent: number;
+    portionWeightGrams?: number | null;
     drafts: RecipeIngredientDraft[];
   }) => Promise<void>;
 }
@@ -631,12 +931,27 @@ export const RecipeEditorScreen: React.FC<RecipeEditorScreenProps> = ({
   onCreateIngredientOnFly,
   onSaveRecipe,
 }) => {
+  const selectableIngredients = useMemo(
+    () =>
+      allIngredients.filter(
+        (i) =>
+          !i.isArchived ||
+          existingRecipe?.items.some((it) => it.ingredient.id === i.id)
+      ),
+    [allIngredients, existingRecipe]
+  );
+
   const [name, setName] = useState(existingRecipe?.recipe.name ?? '');
   const [baseYieldText, setBaseYieldText] = useState(
     String(existingRecipe?.recipe.baseYield ?? 12)
   );
   const [yieldUnitName, setYieldUnitName] = useState(
     existingRecipe?.recipe.yieldUnitName ?? 'galletas'
+  );
+  const [portionWeightText, setPortionWeightText] = useState(
+    existingRecipe?.recipe.portionWeightGrams
+      ? String(existingRecipe.recipe.portionWeightGrams)
+      : ''
   );
   const [laborPercentText, setLaborPercentText] = useState(
     String(Math.trunc(existingRecipe?.recipe.laborPercent ?? 30))
@@ -655,8 +970,8 @@ export const RecipeEditorScreen: React.FC<RecipeEditorScreenProps> = ({
         unit: item.recipeIngredient.inputUnit,
       }));
     }
-    if (allIngredients.length > 0) {
-      const first = allIngredients[0];
+    if (selectableIngredients.length > 0) {
+      const first = selectableIngredients[0];
       return [
         {
           keyId: 1,
@@ -687,6 +1002,23 @@ export const RecipeEditorScreen: React.FC<RecipeEditorScreenProps> = ({
       return null;
     })
     .filter((x): x is RecipeIngredientDraft => x !== null);
+
+  const estimatedTotalWeightGrams = rows.reduce((sum, row) => {
+    const ing = allIngredients.find((i) => i.id === row.ingredientId);
+    if (!ing) return sum;
+    const qtyVal = Number(row.quantityText.replace(',', '.')) || 0;
+    if (qtyVal <= 0) return sum;
+    const baseQty = UnitConverter.convertToBase(qtyVal, row.unit, ing);
+    return sum + (ing.kind === IngredientKind.UNIT ? baseQty * 50.0 : baseQty);
+  }, 0);
+
+  const autoPortionGrams =
+    parsedYield > 0 && estimatedTotalWeightGrams > 0
+      ? Math.max(
+          1,
+          Math.round((estimatedTotalWeightGrams / parsedYield) * 10) / 10
+        )
+      : 50;
 
   const canSave =
     name.trim().length > 0 && parsedYield > 0 && validDrafts.length > 0 && !isSaving;
@@ -759,6 +1091,29 @@ export const RecipeEditorScreen: React.FC<RecipeEditorScreenProps> = ({
             </div>
           </div>
 
+          <div>
+            <label className="block text-xs font-semibold text-[#7A523B] mb-1">
+              Peso por unidad (g) (opcional)
+            </label>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={portionWeightText}
+              placeholder={`Auto (~${UnitConverter.formatPortionWeightShort(
+                autoPortionGrams
+              )})`}
+              onChange={(e) => {
+                if (/^\d*[.,]?\d*$/.test(e.target.value)) {
+                  setPortionWeightText(e.target.value);
+                }
+              }}
+              className="w-full rounded-xl border-[1.5px] border-[#4A2511]/40 focus:border-[#4A2511] px-3 py-2.5 text-sm font-medium text-[#4A2511] outline-none tabular-nums"
+            />
+            <p className="text-[11px] text-[#7A523B] mt-1 tabular-nums">
+              Masa total estimada: {UnitConverter.formatWeightGrams(estimatedTotalWeightGrams)} · Si lo dejas vacío se calcula automático
+            </p>
+          </div>
+
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-semibold text-[#7A523B] mb-1">
@@ -824,8 +1179,8 @@ export const RecipeEditorScreen: React.FC<RecipeEditorScreenProps> = ({
         {rows.length === 0 && (
           <MigajaCard containerColor="#F5EDE0">
             <p className="text-xs text-[#7A523B] leading-relaxed">
-              {allIngredients.length === 0
-                ? 'Tu almacén está vacío. Crea tu primer insumo para agregarlo a esta receta.'
+              {selectableIngredients.length === 0
+                ? 'Tu almacén activo está vacío. Crea tu primer insumo para agregarlo a esta receta.'
                 : 'Aún no has agregado ingredientes a esta receta.'}
             </p>
           </MigajaCard>
@@ -833,8 +1188,9 @@ export const RecipeEditorScreen: React.FC<RecipeEditorScreenProps> = ({
 
         {rows.map((row, idx) => {
           const selectedIngredient =
+            selectableIngredients.find((i) => i.id === row.ingredientId) ??
             allIngredients.find((i) => i.id === row.ingredientId) ??
-            allIngredients[0];
+            selectableIngredients[0];
 
           const qtyVal = Number(row.quantityText.replace(',', '.')) || 0;
           const converted = selectedIngredient
@@ -873,7 +1229,7 @@ export const RecipeEditorScreen: React.FC<RecipeEditorScreenProps> = ({
                     setShowNewIngDialog(true);
                     return;
                   }
-                  const ing = allIngredients.find((i) => i.id === val);
+                  const ing = selectableIngredients.find((i) => i.id === val);
                   if (ing) {
                     const validUnits = UnitConverter.availableUnitsFor(ing.kind);
                     updateRow(row.keyId, {
@@ -886,9 +1242,10 @@ export const RecipeEditorScreen: React.FC<RecipeEditorScreenProps> = ({
                 }}
                 className="w-full rounded-xl border-[1.5px] border-[#4A2511]/40 focus:border-[#4A2511] bg-white px-3 py-2.5 text-sm font-medium text-[#4A2511] outline-none"
               >
-                {allIngredients.map((ing) => (
+                {selectableIngredients.map((ing) => (
                   <option key={ing.id} value={ing.id}>
                     {ing.name} ({INGREDIENT_KIND_META[ing.kind].baseUnitShort})
+                    {ing.isArchived ? ' · Archivado' : ''}
                   </option>
                 ))}
                 <option value="__NEW__">+ Crear insumo nuevo...</option>
@@ -948,7 +1305,7 @@ export const RecipeEditorScreen: React.FC<RecipeEditorScreenProps> = ({
       <button
         type="button"
         onClick={() => {
-          const def = allIngredients[0];
+          const def = selectableIngredients[0];
           if (def) {
             const nextKey = rowCounter + 1;
             setRowCounter(nextKey);
@@ -970,7 +1327,7 @@ export const RecipeEditorScreen: React.FC<RecipeEditorScreenProps> = ({
       >
         <Plus className="w-4 h-4" />
         <span>
-          {allIngredients.length === 0
+          {selectableIngredients.length === 0
             ? 'Crear primer insumo'
             : rows.length === 0
             ? 'Agregar ingrediente'
@@ -984,6 +1341,13 @@ export const RecipeEditorScreen: React.FC<RecipeEditorScreenProps> = ({
         onClick={async () => {
           setIsSaving(true);
           try {
+            const parsedPortion = Number(portionWeightText.replace(',', '.'));
+            const portionWeightGrams =
+              portionWeightText.trim() !== '' &&
+              !Number.isNaN(parsedPortion) &&
+              parsedPortion > 0
+                ? parsedPortion
+                : null;
             await onSaveRecipe({
               recipeId: existingRecipe?.recipe.id ?? null,
               name,
@@ -991,6 +1355,7 @@ export const RecipeEditorScreen: React.FC<RecipeEditorScreenProps> = ({
               yieldUnitName,
               laborPercent: Number(laborPercentText) || 30,
               profitMarginPercent: Number(marginPercentText) || 45,
+              portionWeightGrams,
               drafts: validDrafts,
             });
           } finally {
@@ -1056,34 +1421,59 @@ export const NewIngredientQuickDialog: React.FC<NewIngredientQuickDialogProps> =
 }) => {
   const [ingName, setIngName] = useState('');
   const [kind, setKind] = useState<IngredientKind>(IngredientKind.SOLID_G);
-  const [packageQty, setPackageQty] = useState('1000');
+  const [packageQty, setPackageQty] = useState('1');
+  const [packageUnit, setPackageUnit] = useState<PantryInputUnit>('kg');
   const [packagePriceUsd, setPackagePriceUsd] = useState('2.50');
-  const [initialStock, setInitialStock] = useState('1000');
+  const [initialStock, setInitialStock] = useState('1');
+  const [stockUnit, setStockUnit] = useState<PantryInputUnit>('kg');
   const [minStock, setMinStock] = useState('200');
+  const [minUnit, setMinUnit] = useState<PantryInputUnit>('g');
 
   useEffect(() => {
     if (open) {
       setIngName('');
       setKind(IngredientKind.SOLID_G);
-      setPackageQty('1000');
+      setPackageQty('1');
+      setPackageUnit('kg');
       setPackagePriceUsd('2.50');
-      setInitialStock('1000');
+      setInitialStock('1');
+      setStockUnit('kg');
       setMinStock('200');
+      setMinUnit('g');
     }
   }, [open]);
 
   if (!open) return null;
 
-  const qtyNum = Number(packageQty.replace(',', '.')) || 0;
+  const availableUnits = UnitConverter.pantryUnitsFor(kind);
+  const activePkgUnit = availableUnits.includes(packageUnit)
+    ? packageUnit
+    : availableUnits[0];
+  const activeStockUnit = availableUnits.includes(stockUnit)
+    ? stockUnit
+    : availableUnits[0];
+  const activeMinUnit = availableUnits.includes(minUnit)
+    ? minUnit
+    : availableUnits[0];
+
+  const qtyRaw = Number(packageQty.replace(',', '.')) || 0;
+  const stockRaw = Number(initialStock.replace(',', '.')) || 0;
+  const minRaw = Number(minStock.replace(',', '.')) || 0;
   const priceNum = Number(packagePriceUsd.replace(',', '.')) || 0;
-  const stockNum = Number(initialStock.replace(',', '.')) || 0;
-  const minNum = Number(minStock.replace(',', '.')) || 0;
-  const isValid = ingName.trim().length > 0 && qtyNum > 0;
-  const unitShort = INGREDIENT_KIND_META[kind].baseUnitShort;
+
+  const qtyBase = UnitConverter.pantryUnitToBase(qtyRaw, activePkgUnit);
+  const stockBase = UnitConverter.pantryUnitToBase(stockRaw, activeStockUnit);
+  const minBase = UnitConverter.pantryUnitToBase(minRaw, activeMinUnit);
+  const isValid = ingName.trim().length > 0 && qtyBase > 0;
+
+  const formatConvertedVal = (baseVal: number, targetUnit: PantryInputUnit) => {
+    const val = UnitConverter.baseToPantryUnit(baseVal, targetUnit);
+    return String(Math.round(val * 1000) / 1000);
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-[#FFFFFF] border-[1.5px] border-[#4A2511] p-5 shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
+      <div className="w-full max-w-md rounded-2xl bg-[#FFFFFF] border-[1.5px] border-[#4A2511] p-5 shadow-xl my-auto">
         <h2 className="font-display text-lg font-semibold text-[#4A2511] mb-3">
           Nuevo insumo
         </h2>
@@ -1091,12 +1481,14 @@ export const NewIngredientQuickDialog: React.FC<NewIngredientQuickDialogProps> =
         <div className="space-y-2.5">
           <div>
             <label className="block text-xs font-semibold text-[#7A523B] mb-1">
-              Nombre (ej. Harina de almendras)
+              Nombre (si usas varias marcas, agrégala aquí)
             </label>
             <input
               type="text"
               value={ingName}
+              placeholder="Ej. Harina PAN o Mantequilla Mavesa"
               onChange={(e) => setIngName(e.target.value)}
+              data-testid="new_ingredient_name_input"
               className="w-full rounded-xl border-[1.5px] border-[#4A2511]/40 focus:border-[#4A2511] px-3 py-2 text-sm text-[#4A2511] outline-none"
             />
           </div>
@@ -1111,12 +1503,25 @@ export const NewIngredientQuickDialog: React.FC<NewIngredientQuickDialogProps> =
                   onClick={() => {
                     setKind(k);
                     if (k === IngredientKind.UNIT) {
+                      setPackageUnit('und');
+                      setStockUnit('und');
+                      setMinUnit('und');
                       setPackageQty('12');
                       setInitialStock('12');
                       setMinStock('4');
+                    } else if (k === IngredientKind.LIQUID_ML) {
+                      setPackageUnit('L');
+                      setStockUnit('L');
+                      setMinUnit('ml');
+                      setPackageQty('1');
+                      setInitialStock('1');
+                      setMinStock('200');
                     } else {
-                      setPackageQty('1000');
-                      setInitialStock('1000');
+                      setPackageUnit('kg');
+                      setStockUnit('kg');
+                      setMinUnit('g');
+                      setPackageQty('1');
+                      setInitialStock('1');
                       setMinStock('200');
                     }
                   }}
@@ -1134,9 +1539,35 @@ export const NewIngredientQuickDialog: React.FC<NewIngredientQuickDialogProps> =
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-xs font-semibold text-[#7A523B] mb-1">
-                Presentación ({unitShort})
-              </label>
+              <div className="flex items-center justify-between mb-1 gap-1">
+                <label className="block text-xs font-semibold text-[#7A523B]">
+                  Presentación ({activePkgUnit})
+                </label>
+                {availableUnits.length > 1 && (
+                  <div className="flex items-center gap-0.5 bg-[#F5EDE0] rounded-lg p-0.5 border border-[#4A2511]/25">
+                    {availableUnits.map((u) => (
+                      <button
+                        key={u}
+                        type="button"
+                        onClick={() => {
+                          if (u === activePkgUnit) return;
+                          setPackageUnit(u);
+                          if (qtyBase > 0) {
+                            setPackageQty(formatConvertedVal(qtyBase, u));
+                          }
+                        }}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-bold cursor-pointer ${
+                          activePkgUnit === u
+                            ? 'bg-[#4A2511] text-white'
+                            : 'text-[#4A2511]'
+                        }`}
+                      >
+                        {u}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <input
                 type="text"
                 inputMode="decimal"
@@ -1144,6 +1575,11 @@ export const NewIngredientQuickDialog: React.FC<NewIngredientQuickDialogProps> =
                 onChange={(e) => setPackageQty(e.target.value)}
                 className="w-full rounded-xl border-[1.5px] border-[#4A2511]/40 px-3 py-2 text-sm text-[#4A2511] outline-none tabular-nums"
               />
+              {(activePkgUnit === 'kg' || activePkgUnit === 'L') && qtyBase > 0 && (
+                <p className="text-[11px] text-[#7A523B] mt-0.5 tabular-nums">
+                  = {UnitConverter.formatBaseQuantity(qtyBase, kind)}
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#7A523B] mb-1">
@@ -1161,9 +1597,35 @@ export const NewIngredientQuickDialog: React.FC<NewIngredientQuickDialogProps> =
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-xs font-semibold text-[#7A523B] mb-1">
-                Stock actual ({unitShort})
-              </label>
+              <div className="flex items-center justify-between mb-1 gap-1">
+                <label className="block text-xs font-semibold text-[#7A523B]">
+                  Stock actual ({activeStockUnit})
+                </label>
+                {availableUnits.length > 1 && (
+                  <div className="flex items-center gap-0.5 bg-[#F5EDE0] rounded-lg p-0.5 border border-[#4A2511]/25">
+                    {availableUnits.map((u) => (
+                      <button
+                        key={u}
+                        type="button"
+                        onClick={() => {
+                          if (u === activeStockUnit) return;
+                          setStockUnit(u);
+                          if (stockBase >= 0) {
+                            setInitialStock(formatConvertedVal(stockBase, u));
+                          }
+                        }}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-bold cursor-pointer ${
+                          activeStockUnit === u
+                            ? 'bg-[#4A2511] text-white'
+                            : 'text-[#4A2511]'
+                        }`}
+                      >
+                        {u}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <input
                 type="text"
                 inputMode="decimal"
@@ -1171,11 +1633,42 @@ export const NewIngredientQuickDialog: React.FC<NewIngredientQuickDialogProps> =
                 onChange={(e) => setInitialStock(e.target.value)}
                 className="w-full rounded-xl border-[1.5px] border-[#4A2511]/40 px-3 py-2 text-sm text-[#4A2511] outline-none tabular-nums"
               />
+              {(activeStockUnit === 'kg' || activeStockUnit === 'L') && stockBase > 0 && (
+                <p className="text-[11px] text-[#7A523B] mt-0.5 tabular-nums">
+                  = {UnitConverter.formatBaseQuantity(stockBase, kind)}
+                </p>
+              )}
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#7A523B] mb-1">
-                Mínimo alerta
-              </label>
+              <div className="flex items-center justify-between mb-1 gap-1">
+                <label className="block text-xs font-semibold text-[#7A523B]">
+                  Mínimo alerta ({activeMinUnit})
+                </label>
+                {availableUnits.length > 1 && (
+                  <div className="flex items-center gap-0.5 bg-[#F5EDE0] rounded-lg p-0.5 border border-[#4A2511]/25">
+                    {availableUnits.map((u) => (
+                      <button
+                        key={u}
+                        type="button"
+                        onClick={() => {
+                          if (u === activeMinUnit) return;
+                          setMinUnit(u);
+                          if (minBase >= 0) {
+                            setMinStock(formatConvertedVal(minBase, u));
+                          }
+                        }}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-bold cursor-pointer ${
+                          activeMinUnit === u
+                            ? 'bg-[#4A2511] text-white'
+                            : 'text-[#4A2511]'
+                        }`}
+                      >
+                        {u}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <input
                 type="text"
                 inputMode="decimal"
@@ -1183,6 +1676,11 @@ export const NewIngredientQuickDialog: React.FC<NewIngredientQuickDialogProps> =
                 onChange={(e) => setMinStock(e.target.value)}
                 className="w-full rounded-xl border-[1.5px] border-[#4A2511]/40 px-3 py-2 text-sm text-[#4A2511] outline-none tabular-nums"
               />
+              {(activeMinUnit === 'kg' || activeMinUnit === 'L') && minBase > 0 && (
+                <p className="text-[11px] text-[#7A523B] mt-0.5 tabular-nums">
+                  = {UnitConverter.formatBaseQuantity(minBase, kind)}
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -1202,12 +1700,13 @@ export const NewIngredientQuickDialog: React.FC<NewIngredientQuickDialogProps> =
               onConfirm({
                 name: ingName,
                 kind,
-                initialStockBase: stockNum,
-                minStockBase: minNum,
+                initialStockBase: stockBase,
+                minStockBase: minBase,
                 packagePriceUsd: priceNum,
-                packageQuantityBase: qtyNum,
+                packageQuantityBase: qtyBase,
               })
             }
+            data-testid="confirm_create_ingredient_button"
             className="px-4 py-2.5 min-h-[44px] rounded-xl bg-[#4A2511] text-white text-sm font-bold disabled:opacity-50 cursor-pointer"
           >
             Crear insumo

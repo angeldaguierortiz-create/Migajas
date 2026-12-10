@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  CheckCircle2,
   Cloud,
   Cookie,
   Download,
@@ -11,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { MigajaUiState } from '../context/MigajaContext';
+import { UnitConverter } from '../domain/unitConverter';
 import { Ingredient } from '../types/migaja';
 import {
   CookieEmptyState,
@@ -25,6 +27,8 @@ interface HomeKitchenScreenProps {
   isFirebaseAvailable: boolean;
   onOpenRecipe: (recipeId: string) => void;
   onGoToRecipes: () => void;
+  onGoToPantry: () => void;
+  onCreateRecipe: () => void;
   onRestockIngredient: (ing: Ingredient) => void;
   onShareBackup: () => void;
   onDownloadBackup: () => void;
@@ -38,6 +42,8 @@ export const HomeKitchenScreen: React.FC<HomeKitchenScreenProps> = ({
   isFirebaseAvailable,
   onOpenRecipe,
   onGoToRecipes,
+  onGoToPantry,
+  onCreateRecipe,
   onRestockIngredient,
   onShareBackup,
   onDownloadBackup,
@@ -45,6 +51,12 @@ export const HomeKitchenScreen: React.FC<HomeKitchenScreenProps> = ({
   onSignInGoogle,
 }) => {
   const bcvRate = uiState.prefs.bcvRate;
+  const activeIngredientsCount = uiState.ingredients.filter(
+    (i) => !i.isArchived
+  ).length;
+  const hasIngredients = activeIngredientsCount > 0;
+  const hasRecipes = uiState.recipeBreakdowns.length > 0;
+  const showTwoStepGuide = !hasIngredients || !hasRecipes;
   const showBackupBanner =
     uiState.prefs.hasUserActivity && !uiState.prefs.backupBannerDismissed;
 
@@ -119,6 +131,98 @@ export const HomeKitchenScreen: React.FC<HomeKitchenScreenProps> = ({
 
       {/* Botón de instalación PWA si está disponible en móvil/escritorio */}
       <PWAInstallButton />
+
+      {/* Guía visual de 2 pasos al comenzar desde cero */}
+      {showTwoStepGuide && (
+        <MigajaCard containerColor="#F5EDE0" borderColor="#4A2511">
+          <div className="space-y-3">
+            <div>
+              <h2 className="font-display text-lg font-bold text-[#4A2511]">
+                Empieza en 2 pasos
+              </h2>
+              <p className="text-xs text-[#7A523B] mt-0.5">
+                Primero carga tus ingredientes y luego arma tu primera receta con su peso por porción.
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              {/* Paso 1 */}
+              <div className="rounded-xl bg-white border border-[#4A2511]/25 p-3 flex items-start gap-3">
+                {hasIngredients ? (
+                  <CheckCircle2 className="w-5 h-5 text-[#16A34A] shrink-0 mt-0.5" />
+                ) : (
+                  <span className="w-6 h-6 rounded-full bg-[#4A2511] text-white text-xs font-bold flex items-center justify-center shrink-0">
+                    1
+                  </span>
+                )}
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-bold text-[#4A2511]">
+                    Paso 1 · Registra tus insumos en Almacén
+                  </div>
+                  <p className="text-xs text-[#7A523B] mt-0.5 leading-relaxed">
+                    {hasIngredients
+                      ? `Listo · Ya tienes ${activeIngredientsCount} insumo(s) registrado(s).`
+                      : 'Agrega harina, azúcar o mantequilla por gramos o kilos (1 kg = 1000 g). Si usas varias marcas, inclúyela en el nombre (ej. Harina PAN).'}
+                  </p>
+                  {!hasIngredients && (
+                    <button
+                      type="button"
+                      onClick={onGoToPantry}
+                      data-testid="guide_step1_pantry_button"
+                      className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-[#4A2511] text-white text-xs font-bold hover:bg-[#3A1C0D] transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <span>Ir a Almacén</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Paso 2 */}
+              <div className="rounded-xl bg-white border border-[#4A2511]/25 p-3 flex items-start gap-3">
+                {hasRecipes ? (
+                  <CheckCircle2 className="w-5 h-5 text-[#16A34A] shrink-0 mt-0.5" />
+                ) : (
+                  <span
+                    className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ${
+                      hasIngredients
+                        ? 'bg-[#4A2511] text-white'
+                        : 'bg-[#E5A96F]/50 text-[#4A2511]'
+                    }`}
+                  >
+                    2
+                  </span>
+                )}
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-bold text-[#4A2511]">
+                    Paso 2 · Crea tu primera receta
+                  </div>
+                  <p className="text-xs text-[#7A523B] mt-0.5 leading-relaxed">
+                    {hasRecipes
+                      ? `Listo · Tienes ${uiState.recipeBreakdowns.length} receta(s) guardada(s).`
+                      : 'Calcula el costo real y escala tandas cambiando el peso de cada galleta o porción (ej. 50 g vs 20 g).'}
+                  </p>
+                  {!hasRecipes && (
+                    <button
+                      type="button"
+                      onClick={onCreateRecipe}
+                      data-testid="guide_step2_recipe_button"
+                      className={`mt-2 inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        hasIngredients
+                          ? 'bg-[#4A2511] text-white hover:bg-[#3A1C0D]'
+                          : 'border-[1.5px] border-[#4A2511] text-[#4A2511] hover:bg-[#F5EDE0]'
+                      }`}
+                    >
+                      <span>Crear primera receta</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </MigajaCard>
+      )}
 
       {/* Resumen del mes en $ y Bs. */}
       <div className="grid grid-cols-2 gap-3">
@@ -256,8 +360,8 @@ export const HomeKitchenScreen: React.FC<HomeKitchenScreenProps> = ({
                   <div className="text-[15px] font-bold text-[#4A2511] truncate">
                     {recipe.recipeName}
                   </div>
-                  <div className="text-xs text-[#7A523B] mt-0.5 truncate">
-                    Rinde {recipe.baseYield} {recipe.yieldUnitName} · Toca para escalar
+                  <div className="text-xs text-[#7A523B] mt-0.5 truncate tabular-nums">
+                    ~{UnitConverter.formatPortionWeightShort(recipe.basePortionWeightGrams)} c/u · Rinde {recipe.baseYield} {recipe.yieldUnitName}
                   </div>
                 </div>
                 <div className="flex flex-col items-end shrink-0">

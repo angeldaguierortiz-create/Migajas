@@ -43,6 +43,7 @@
         "costPerBaseUnitUsd": { "type": "number" },
         "previousCostPerBaseUnitUsd": { "type": "number" },
         "gramsPerCup": { "type": "number" },
+        "isArchived": { "type": "boolean" },
         "updatedAtMs": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -75,6 +76,7 @@
         "customSellingPriceUsd": { "type": "number" },
         "createdAtMs": { "type": "number" },
         "lastBakedAtMs": { "type": "number" },
+        "portionWeightGrams": { "type": "number" },
         "items": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

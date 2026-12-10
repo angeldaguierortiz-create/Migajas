@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   limit,
@@ -144,6 +145,7 @@ export function subscribeFirestoreUser(
                 : null,
             gramsPerCup: Number(d.gramsPerCup ?? 140),
             updatedAt: Number(d.updatedAtMs ?? Date.now()),
+            isArchived: Boolean(d.isArchived ?? false),
           };
         })
         .sort((a, b) => a.name.localeCompare(b.name, 'es'));
@@ -175,6 +177,10 @@ export function subscribeFirestoreUser(
               typeof d.customSellingPriceUsd === 'number' ? d.customSellingPriceUsd : null,
             createdAt: Number(d.createdAtMs ?? Date.now()),
             lastBakedAt: typeof d.lastBakedAtMs === 'number' ? d.lastBakedAtMs : null,
+            portionWeightGrams:
+              typeof d.portionWeightGrams === 'number' && d.portionWeightGrams > 0
+                ? d.portionWeightGrams
+                : null,
             items: Array.isArray(d.items) ? (d.items as RecipeIngredientItem[]) : [],
           };
         })
@@ -360,6 +366,7 @@ export const FirestoreActions = {
         capacityBase: capacity,
         costPerBaseUnitUsd: unitCost,
         gramsPerCup: UnitConverter.defaultGramsPerCup(cleanName, params.kind),
+        isArchived: false,
         updatedAtMs: now,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -530,6 +537,42 @@ export const FirestoreActions = {
     }
   },
 
+  async archiveIngredient(
+    uid: string,
+    ingredientId: string,
+    isArchived: boolean
+  ): Promise<void> {
+    if (!db) return;
+    const now = Date.now();
+    try {
+      await updateDoc(doc(userColRef(uid, 'ingredients'), ingredientId), {
+        isArchived,
+        updatedAtMs: now,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/ingredients/${ingredientId}`);
+    }
+  },
+
+  async deleteIngredient(
+    uid: string,
+    ingredientId: string,
+    recipes: Recipe[]
+  ): Promise<boolean> {
+    if (!db) return false;
+    const isUsed = recipes.some((r) =>
+      r.items.some((it) => it.ingredientId === ingredientId)
+    );
+    if (isUsed) return false;
+    try {
+      await deleteDoc(doc(userColRef(uid, 'ingredients'), ingredientId));
+      return true;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${uid}/ingredients/${ingredientId}`);
+    }
+  },
+
   async saveRecipe(
     uid: string,
     ingredients: Ingredient[],
@@ -540,6 +583,7 @@ export const FirestoreActions = {
       yieldUnitName: string;
       laborPercent: number;
       profitMarginPercent: number;
+      portionWeightGrams?: number | null;
       drafts: RecipeIngredientDraft[];
     }
   ): Promise<string> {
@@ -562,6 +606,8 @@ export const FirestoreActions = {
     const recId = params.recipeId || sanitizeId('rec');
     const cleanName = params.name.trim().slice(0, 140);
     const cleanYieldUnit = (params.yieldUnitName.trim() || 'unidades').slice(0, 40);
+    const hasCustomWeight =
+      typeof params.portionWeightGrams === 'number' && params.portionWeightGrams > 0;
 
     try {
       const batch = writeBatch(db);
@@ -572,11 +618,14 @@ export const FirestoreActions = {
           yieldUnitName: cleanYieldUnit,
           laborPercent: Math.max(0.0, params.laborPercent),
           profitMarginPercent: Math.max(0.0, params.profitMarginPercent),
+          portionWeightGrams: hasCustomWeight
+            ? params.portionWeightGrams
+            : deleteField(),
           items,
           updatedAt: serverTimestamp(),
         });
       } else {
-        batch.set(doc(userColRef(uid, 'recipes'), recId), {
+        const payload: Record<string, unknown> = {
           ownerId: uid,
           name: cleanName,
           baseYield: Math.max(1, params.baseYield),
@@ -587,7 +636,11 @@ export const FirestoreActions = {
           items,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (hasCustomWeight) {
+          payload.portionWeightGrams = params.portionWeightGrams;
+        }
+        batch.set(doc(userColRef(uid, 'recipes'), recId), payload);
       }
 
       batch.update(userDocRef(uid), {
@@ -627,7 +680,8 @@ export const FirestoreActions = {
     ingredients: Ingredient[],
     recipeId: string,
     targetUnits: number,
-    laborPercentOverride?: number
+    laborPercentOverride?: number,
+    targetPortionWeightGrams?: number
   ): Promise<void> {
     if (!db) return;
     const now = Date.now();
@@ -639,8 +693,13 @@ export const FirestoreActions = {
     const breakdown = RecipeCostCalculator.calculate(
       resolved,
       targetUnits,
-      laborPercentOverride
+      laborPercentOverride,
+      undefined,
+      targetPortionWeightGrams
     );
+    const portionSuffix = ` (${UnitConverter.formatPortionWeightShort(
+      breakdown.targetPortionWeightGrams
+    )} c/u)`;
 
     try {
       const batch = writeBatch(db);
@@ -668,7 +727,10 @@ export const FirestoreActions = {
           unitLabel: INGREDIENT_KIND_META[ing.kind].baseUnitShort,
           amountUsd: line.lineCostUsd,
           bcvRateSnapshot: bcvRate,
-          note: `Horneado: ${breakdown.targetUnits} ${breakdown.yieldUnitName}`.slice(0, 200),
+          note: `Horneado: ${breakdown.targetUnits} ${breakdown.yieldUnitName}${portionSuffix}`.slice(
+            0,
+            200
+          ),
           timestamp: now,
           createdAt: serverTimestamp(),
         });

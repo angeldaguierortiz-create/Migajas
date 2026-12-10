@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeftRight,
+  Calculator,
   Cloud,
   Cookie,
   Home,
@@ -317,6 +318,7 @@ export const MigajaBottomBarWithFab: React.FC<MigajaBottomBarWithFabProps> = ({
 interface QuickActionBottomSheetProps {
   open: boolean;
   onDismiss: () => void;
+  onQuoteOrder: () => void;
   onBakeBatch: () => void;
   onBuyIngredient: () => void;
   onRecordCash: () => void;
@@ -325,6 +327,7 @@ interface QuickActionBottomSheetProps {
 export const QuickActionBottomSheet: React.FC<QuickActionBottomSheetProps> = ({
   open,
   onDismiss,
+  onQuoteOrder,
   onBakeBatch,
   onBuyIngredient,
   onRecordCash,
@@ -365,6 +368,17 @@ export const QuickActionBottomSheet: React.FC<QuickActionBottomSheetProps> = ({
         onRecordCash();
       },
     },
+    {
+      icon: Calculator,
+      title: 'Cotizar o escalar pedido',
+      subtitle: 'Calcula peso total, ingredientes y costo para un pedido',
+      accentBg: 'bg-[#DCFCE7]',
+      tag: 'quick_action_quote',
+      onClick: () => {
+        onDismiss();
+        onQuoteOrder();
+      },
+    },
   ];
 
   return (
@@ -373,15 +387,15 @@ export const QuickActionBottomSheet: React.FC<QuickActionBottomSheetProps> = ({
       onClick={onDismiss}
     >
       <div
-        className="w-full max-w-[560px] rounded-t-3xl bg-[#FBF8F3] border-t-[1.5px] border-x-[1.5px] border-[#4A2511] px-5 pt-3 pb-8 shadow-2xl"
+        className="w-full max-w-[560px] max-h-[85vh] overflow-y-auto rounded-t-3xl bg-[#FBF8F3] border-t-[1.5px] border-x-[1.5px] border-[#4A2511] px-5 pt-3 pb-8 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="w-10 h-1.5 rounded-full bg-[#4A2511]/25 mx-auto mb-4" />
+        <div className="w-10 h-1.5 rounded-full bg-[#4A2511]/25 mx-auto mb-3.5" />
         <h2 className="font-display text-xl font-semibold text-[#4A2511] mb-3">
           ¿Qué vas a hacer hoy?
         </h2>
 
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {actions.map((act) => {
             const Icon = act.icon;
             return (
@@ -392,9 +406,9 @@ export const QuickActionBottomSheet: React.FC<QuickActionBottomSheetProps> = ({
               >
                 <div className="flex items-center gap-3.5">
                   <div
-                    className={`w-12 h-12 rounded-full ${act.accentBg} border border-[#4A2511] flex items-center justify-center shrink-0`}
+                    className={`w-11 h-11 rounded-full ${act.accentBg} border border-[#4A2511] flex items-center justify-center shrink-0`}
                   >
-                    <Icon className="w-6 h-6 text-[#4A2511]" />
+                    <Icon className="w-5 h-5 text-[#4A2511]" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="text-base font-bold text-[#4A2511]">

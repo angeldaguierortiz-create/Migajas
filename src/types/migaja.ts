@@ -25,6 +25,8 @@ export const INGREDIENT_KIND_META: Record<
   },
 };
 
+export type PantryInputUnit = 'g' | 'kg' | 'ml' | 'L' | 'und';
+
 export enum HouseholdUnit {
   GRAMS = 'GRAMS',
   MILLILITERS = 'MILLILITERS',
@@ -83,6 +85,7 @@ export interface Ingredient {
   previousCostPerBaseUnitUsd: number | null;
   gramsPerCup: number;
   updatedAt: number;
+  isArchived?: boolean;
 }
 
 export interface RecipeIngredientItem {
@@ -102,6 +105,7 @@ export interface Recipe {
   customSellingPriceUsd: number | null;
   createdAt: number;
   lastBakedAt: number | null;
+  portionWeightGrams?: number | null;
   items: RecipeIngredientItem[];
 }
 

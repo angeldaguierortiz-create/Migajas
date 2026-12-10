@@ -94,6 +94,69 @@ export const UnitConverter = {
     }
   },
 
+  pantryUnitsFor(kind: IngredientKind): ('g' | 'kg' | 'ml' | 'L' | 'und')[] {
+    switch (kind) {
+      case IngredientKind.SOLID_G:
+        return ['g', 'kg'];
+      case IngredientKind.LIQUID_ML:
+        return ['ml', 'L'];
+      case IngredientKind.UNIT:
+        return ['und'];
+    }
+  },
+
+  pantryUnitToBase(value: number, unit: 'g' | 'kg' | 'ml' | 'L' | 'und'): number {
+    if (value <= 0 || Number.isNaN(value)) return 0;
+    return unit === 'kg' || unit === 'L' ? value * 1000.0 : value;
+  },
+
+  baseToPantryUnit(baseValue: number, unit: 'g' | 'kg' | 'ml' | 'L' | 'und'): number {
+    if (Number.isNaN(baseValue)) return 0;
+    return unit === 'kg' || unit === 'L' ? baseValue / 1000.0 : baseValue;
+  },
+
+  formatWeightGrams(grams: number): string {
+    if (Number.isNaN(grams) || grams <= 0) return '0 g';
+    if (grams >= 1000) {
+      const gStr = Math.round(grams).toLocaleString('es-VE');
+      const kgRounded = Math.round((grams / 1000) * 100) / 100;
+      const kgStr =
+        (kgRounded * 10) % 1 === 0
+          ? kgRounded.toFixed(1)
+          : kgRounded.toFixed(2);
+      return `${gStr} g (${kgStr} kg)`;
+    }
+    if (grams >= 100) {
+      return `${Math.round(grams)} g`;
+    }
+    const rounded = Math.round(grams * 10) / 10;
+    return `${rounded % 1 === 0 ? Math.trunc(rounded) : rounded.toFixed(1)} g`;
+  },
+
+  formatBaseWithLargeUnit(qty: number, kind: IngredientKind): string {
+    if (
+      (kind === IngredientKind.SOLID_G || kind === IngredientKind.LIQUID_ML) &&
+      qty >= 1000
+    ) {
+      const baseStr = Math.round(qty).toLocaleString('es-VE');
+      const largeRounded = Math.round((qty / 1000) * 100) / 100;
+      const largeStr =
+        (largeRounded * 10) % 1 === 0
+          ? largeRounded.toFixed(1)
+          : largeRounded.toFixed(2);
+      const smallUnit = kind === IngredientKind.SOLID_G ? 'g' : 'ml';
+      const largeUnit = kind === IngredientKind.SOLID_G ? 'kg' : 'L';
+      return `${baseStr} ${smallUnit} (${largeStr} ${largeUnit})`;
+    }
+    return this.formatBaseQuantity(qty, kind);
+  },
+
+  formatPortionWeightShort(grams: number): string {
+    if (Number.isNaN(grams) || grams <= 0) return '0 g';
+    const rounded = Math.round(grams * 10) / 10;
+    return `${rounded % 1 === 0 ? Math.trunc(rounded) : rounded.toFixed(1)} g`;
+  },
+
   formatBaseQuantity(qty: number, kind: IngredientKind): string {
     const clean =
       qty >= 100.0

@@ -186,6 +186,7 @@ export const LocalActions = {
       previousCostPerBaseUnitUsd: null,
       gramsPerCup: UnitConverter.defaultGramsPerCup(params.name, params.kind),
       updatedAt: now,
+      isArchived: false,
     };
 
     const movements = [...snapshot.movements];
@@ -368,6 +369,42 @@ export const LocalActions = {
     return next;
   },
 
+  archiveIngredient(
+    snapshot: LocalStoreSnapshot,
+    ingredientId: string,
+    isArchived: boolean
+  ): LocalStoreSnapshot {
+    const now = Date.now();
+    const next: LocalStoreSnapshot = {
+      ...snapshot,
+      prefs: { ...snapshot.prefs, hasUserActivity: true },
+      ingredients: snapshot.ingredients.map((i) =>
+        i.id === ingredientId ? { ...i, isArchived, updatedAt: now } : i
+      ),
+    };
+    saveLocalSnapshot(next);
+    return next;
+  },
+
+  deleteIngredient(
+    snapshot: LocalStoreSnapshot,
+    ingredientId: string
+  ): { snapshot: LocalStoreSnapshot; deleted: boolean } {
+    const isUsedInRecipe = snapshot.recipes.some((r) =>
+      r.items.some((it) => it.ingredientId === ingredientId)
+    );
+    if (isUsedInRecipe) {
+      return { snapshot, deleted: false };
+    }
+    const next: LocalStoreSnapshot = {
+      ...snapshot,
+      prefs: { ...snapshot.prefs, hasUserActivity: true },
+      ingredients: snapshot.ingredients.filter((i) => i.id !== ingredientId),
+    };
+    saveLocalSnapshot(next);
+    return { snapshot: next, deleted: true };
+  },
+
   saveRecipe(
     snapshot: LocalStoreSnapshot,
     params: {
@@ -377,6 +414,7 @@ export const LocalActions = {
       yieldUnitName: string;
       laborPercent: number;
       profitMarginPercent: number;
+      portionWeightGrams?: number | null;
       drafts: RecipeIngredientDraft[];
     }
   ): { snapshot: LocalStoreSnapshot; savedId: string } {
@@ -410,6 +448,10 @@ export const LocalActions = {
       customSellingPriceUsd: existing?.customSellingPriceUsd ?? null,
       createdAt: existing?.createdAt ?? now,
       lastBakedAt: existing?.lastBakedAt ?? null,
+      portionWeightGrams:
+        typeof params.portionWeightGrams === 'number' && params.portionWeightGrams > 0
+          ? params.portionWeightGrams
+          : null,
       items,
     };
 
@@ -452,7 +494,8 @@ export const LocalActions = {
     snapshot: LocalStoreSnapshot,
     recipeId: string,
     targetUnits: number,
-    laborPercentOverride?: number
+    laborPercentOverride?: number,
+    targetPortionWeightGrams?: number
   ): LocalStoreSnapshot {
     const now = Date.now();
     const rate = snapshot.prefs.bcvRate;
@@ -464,11 +507,16 @@ export const LocalActions = {
     const breakdown = RecipeCostCalculator.calculate(
       resolved,
       targetUnits,
-      laborPercentOverride
+      laborPercentOverride,
+      undefined,
+      targetPortionWeightGrams
     );
 
     const ingMap = new Map(snapshot.ingredients.map((i) => [i.id, i]));
     const newMovements: InventoryMovement[] = [];
+    const portionSuffix = ` (${UnitConverter.formatPortionWeightShort(
+      breakdown.targetPortionWeightGrams
+    )} c/u)`;
 
     breakdown.lines.forEach((line) => {
       const ing = ingMap.get(line.ingredient.id);
@@ -495,7 +543,7 @@ export const LocalActions = {
         unitLabel,
         amountUsd: line.lineCostUsd,
         bcvRateSnapshot: rate,
-        note: `Horneado: ${breakdown.targetUnits} ${breakdown.yieldUnitName}`,
+        note: `Horneado: ${breakdown.targetUnits} ${breakdown.yieldUnitName}${portionSuffix}`,
         timestamp: now,
       });
     });

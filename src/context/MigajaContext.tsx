@@ -113,6 +113,8 @@ interface MigajaContextValue {
     newStockBase: number,
     note: string
   ) => Promise<void>;
+  archiveIngredient: (ingredientId: string, isArchived: boolean) => Promise<void>;
+  deleteIngredient: (ingredientId: string) => Promise<boolean>;
   saveRecipe: (params: {
     recipeId: string | null;
     name: string;
@@ -120,6 +122,7 @@ interface MigajaContextValue {
     yieldUnitName: string;
     laborPercent: number;
     profitMarginPercent: number;
+    portionWeightGrams?: number | null;
     drafts: RecipeIngredientDraft[];
   }) => Promise<string>;
   updateRecipePricing: (
@@ -130,7 +133,8 @@ interface MigajaContextValue {
   bakeBatch: (
     recipeId: string,
     targetUnits: number,
-    laborPercentOverride?: number
+    laborPercentOverride?: number,
+    targetPortionWeightGrams?: number
   ) => Promise<void>;
   recordCashEntry: (params: {
     type: CashEntryType;
@@ -397,6 +401,39 @@ export const MigajaProvider: React.FC<{ children: React.ReactNode }> = ({
     [activeIngredients, activePrefs.bcvRate, isCloudMode, user]
   );
 
+  const archiveIngredient = useCallback(
+    async (ingredientId: string, isArchived: boolean) => {
+      if (isCloudMode && user) {
+        await FirestoreActions.archiveIngredient(user.uid, ingredientId, isArchived);
+      } else {
+        setLocalSnapshot((prev) =>
+          LocalActions.archiveIngredient(prev, ingredientId, isArchived)
+        );
+      }
+    },
+    [isCloudMode, user]
+  );
+
+  const deleteIngredient = useCallback(
+    async (ingredientId: string): Promise<boolean> => {
+      if (isCloudMode && user) {
+        return FirestoreActions.deleteIngredient(
+          user.uid,
+          ingredientId,
+          activeRecipes
+        );
+      }
+      let deleted = false;
+      setLocalSnapshot((prev) => {
+        const res = LocalActions.deleteIngredient(prev, ingredientId);
+        deleted = res.deleted;
+        return res.snapshot;
+      });
+      return deleted;
+    },
+    [activeRecipes, isCloudMode, user]
+  );
+
   const saveRecipe = useCallback(
     async (params: {
       recipeId: string | null;
@@ -405,6 +442,7 @@ export const MigajaProvider: React.FC<{ children: React.ReactNode }> = ({
       yieldUnitName: string;
       laborPercent: number;
       profitMarginPercent: number;
+      portionWeightGrams?: number | null;
       drafts: RecipeIngredientDraft[];
     }) => {
       if (isCloudMode && user) {
@@ -443,7 +481,8 @@ export const MigajaProvider: React.FC<{ children: React.ReactNode }> = ({
     async (
       recipeId: string,
       targetUnits: number,
-      laborPercentOverride?: number
+      laborPercentOverride?: number,
+      targetPortionWeightGrams?: number
     ) => {
       if (isCloudMode && user) {
         await FirestoreActions.bakeBatch(
@@ -453,11 +492,18 @@ export const MigajaProvider: React.FC<{ children: React.ReactNode }> = ({
           activeIngredients,
           recipeId,
           targetUnits,
-          laborPercentOverride
+          laborPercentOverride,
+          targetPortionWeightGrams
         );
       } else {
         setLocalSnapshot((prev) =>
-          LocalActions.bakeBatch(prev, recipeId, targetUnits, laborPercentOverride)
+          LocalActions.bakeBatch(
+            prev,
+            recipeId,
+            targetUnits,
+            laborPercentOverride,
+            targetPortionWeightGrams
+          )
         );
       }
     },
@@ -527,7 +573,8 @@ export const MigajaProvider: React.FC<{ children: React.ReactNode }> = ({
       .reduce((s, c) => s + c.amountUsd, 0);
     const monthlyProfit = monthSales - (monthIngSpend + monthExtra);
 
-    const totalInventoryValue = activeIngredients.reduce(
+    const unarchivedIngredients = activeIngredients.filter((i) => !i.isArchived);
+    const totalInventoryValue = unarchivedIngredients.reduce(
       (s, i) => s + i.currentStockBase * i.costPerBaseUnitUsd,
       0
     );
@@ -547,7 +594,7 @@ export const MigajaProvider: React.FC<{ children: React.ReactNode }> = ({
       .filter((c) => c.type === CashEntryType.LABOR_ACCRUAL)
       .reduce((s, c) => s + c.amountUsd, 0);
 
-    const lowStockAlerts: KitchenAlert[] = activeIngredients
+    const lowStockAlerts: KitchenAlert[] = unarchivedIngredients
       .filter((i) => i.currentStockBase <= i.minStockBase)
       .sort(
         (a, b) =>
@@ -614,8 +661,8 @@ export const MigajaProvider: React.FC<{ children: React.ReactNode }> = ({
         totalSpentUsd: bestVal,
         isEstimatedFromInventory: false,
       };
-    } else if (activeIngredients.length > 0) {
-      const topIng = activeIngredients.reduce((best, curr) =>
+    } else if (unarchivedIngredients.length > 0) {
+      const topIng = unarchivedIngredients.reduce((best, curr) =>
         curr.currentStockBase * curr.costPerBaseUnitUsd >
         best.currentStockBase * best.costPerBaseUnitUsd
           ? curr
@@ -733,6 +780,8 @@ export const MigajaProvider: React.FC<{ children: React.ReactNode }> = ({
         createIngredient,
         restockIngredient,
         adjustIngredientStock,
+        archiveIngredient,
+        deleteIngredient,
         saveRecipe,
         updateRecipePricing,
         bakeBatch,

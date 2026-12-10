@@ -2,6 +2,7 @@ import {
   HOUSEHOLD_UNIT_META,
   HouseholdUnit,
   Ingredient,
+  IngredientKind,
   RecipeWithIngredients,
 } from '../types/migaja';
 
@@ -24,6 +25,11 @@ export interface RecipeCostBreakdown {
   targetUnits: number;
   scaleFactor: number;
   yieldUnitName: string;
+  derivedIngredientsWeightGrams: number;
+  basePortionWeightGrams: number;
+  targetPortionWeightGrams: number;
+  baseBatchWeightGrams: number;
+  targetBatchWeightGrams: number;
   lines: ScaledIngredientLine[];
   ingredientsCostUsd: number;
   laborPercent: number;
@@ -42,17 +48,52 @@ export interface RecipeCostBreakdown {
   hasIngredientPriceIncrease: boolean;
 }
 
+export function estimateRecipeWeightGrams(
+  items: RecipeWithIngredients['items']
+): number {
+  return items.reduce((sum, item) => {
+    const qty = item.recipeIngredient.baseQuantity;
+    if (item.ingredient.kind === IngredientKind.UNIT) {
+      return sum + qty * 50.0;
+    }
+    return sum + qty;
+  }, 0);
+}
+
 export const RecipeCostCalculator = {
   calculate(
     recipeWithIngredients: RecipeWithIngredients,
     targetUnitsArg?: number,
     overrideLaborPercent?: number,
-    overrideMarginPercent?: number
+    overrideMarginPercent?: number,
+    targetPortionWeightGramsArg?: number
   ): RecipeCostBreakdown {
     const { recipe, items } = recipeWithIngredients;
     const safeBaseYield = Math.max(1, recipe.baseYield);
     const safeTargetUnits = Math.max(1, targetUnitsArg ?? recipe.baseYield);
-    const scaleFactor = safeTargetUnits / safeBaseYield;
+
+    const derivedIngredientsWeightGrams = estimateRecipeWeightGrams(items);
+    const fallbackPortionWeight =
+      derivedIngredientsWeightGrams > 0
+        ? Math.max(1, Math.round((derivedIngredientsWeightGrams / safeBaseYield) * 10) / 10)
+        : 50;
+
+    const basePortionWeightGrams =
+      typeof recipe.portionWeightGrams === 'number' && recipe.portionWeightGrams > 0
+        ? recipe.portionWeightGrams
+        : fallbackPortionWeight;
+
+    const targetPortionWeightGrams =
+      typeof targetPortionWeightGramsArg === 'number' && targetPortionWeightGramsArg > 0
+        ? targetPortionWeightGramsArg
+        : basePortionWeightGrams;
+
+    const baseBatchWeightGrams = safeBaseYield * basePortionWeightGrams;
+    const targetBatchWeightGrams = safeTargetUnits * targetPortionWeightGrams;
+    const scaleFactor =
+      baseBatchWeightGrams > 0
+        ? targetBatchWeightGrams / baseBatchWeightGrams
+        : safeTargetUnits / safeBaseYield;
 
     const laborPct = Math.max(0.0, overrideLaborPercent ?? recipe.laborPercent);
     const marginPct = Math.max(0.0, overrideMarginPercent ?? recipe.profitMarginPercent);
@@ -107,6 +148,11 @@ export const RecipeCostCalculator = {
       targetUnits: safeTargetUnits,
       scaleFactor,
       yieldUnitName: recipe.yieldUnitName,
+      derivedIngredientsWeightGrams,
+      basePortionWeightGrams,
+      targetPortionWeightGrams,
+      baseBatchWeightGrams,
+      targetBatchWeightGrams,
       lines,
       ingredientsCostUsd: ingredientsCost,
       laborPercent: laborPct,

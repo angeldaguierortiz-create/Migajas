@@ -45,6 +45,8 @@ function MigajaAppRoot() {
     createIngredient,
     restockIngredient,
     adjustIngredientStock,
+    archiveIngredient,
+    deleteIngredient,
     saveRecipe,
     updateRecipePricing,
     bakeBatch,
@@ -61,7 +63,9 @@ function MigajaAppRoot() {
   const [showBcvDialog, setShowBcvDialog] = useState(false);
   const [showAccountDialog, setShowAccountDialog] = useState(false);
   const [showQuickActions, setShowQuickActions] = useState(false);
-  const [showBakePickerDialog, setShowBakePickerDialog] = useState(false);
+  const [recipePickerMode, setRecipePickerMode] = useState<
+    'BAKE' | 'QUOTE' | null
+  >(null);
   const [restockTarget, setRestockTarget] = useState<Ingredient | null>(null);
   const [showRestockAny, setShowRestockAny] = useState(false);
   const [showQuickCreateIngredient, setShowQuickCreateIngredient] =
@@ -218,14 +222,20 @@ function MigajaAppRoot() {
                   marginPct
                 );
               }}
-              onBakeBatch={async (targetUnits, laborPct) => {
+              onBakeBatch={async (
+                targetUnits,
+                laborPct,
+                targetPortionWeightGrams
+              ) => {
                 await bakeBatch(
                   selectedRecipe.recipe.id,
                   targetUnits,
-                  laborPct
+                  laborPct,
+                  targetPortionWeightGrams
                 );
                 showToast('¡Tanda horneada! Stock e historial actualizados');
               }}
+              onNotify={(msg) => showToast(msg)}
             />
           ) : currentTab === MigajaTab.HOME ? (
             <HomeKitchenScreen
@@ -237,6 +247,11 @@ function MigajaAppRoot() {
                 setSelectedRecipeId(id);
               }}
               onGoToRecipes={() => setCurrentTab(MigajaTab.RECIPES)}
+              onGoToPantry={() => setCurrentTab(MigajaTab.PANTRY)}
+              onCreateRecipe={() => {
+                setCurrentTab(MigajaTab.RECIPES);
+                setIsCreatingRecipe(true);
+              }}
               onRestockIngredient={(ing) => setRestockTarget(ing)}
               onShareBackup={() => void handleShareBackup()}
               onDownloadBackup={() => downloadBackupTxt(generateBackupText())}
@@ -248,6 +263,7 @@ function MigajaAppRoot() {
               uiState={uiState}
               onOpenRecipe={(id) => setSelectedRecipeId(id)}
               onCreateRecipe={() => setIsCreatingRecipe(true)}
+              onGoToPantry={() => setCurrentTab(MigajaTab.PANTRY)}
             />
           ) : currentTab === MigajaTab.PANTRY ? (
             <PantryScreen
@@ -258,6 +274,20 @@ function MigajaAppRoot() {
               }}
               onRestockIngredient={(ing) => setRestockTarget(ing)}
               onAdjustIngredient={(ing) => setAdjustTarget(ing)}
+              onArchiveIngredient={async (ingredientId, isArchived) => {
+                await archiveIngredient(ingredientId, isArchived);
+                showToast(
+                  isArchived
+                    ? 'Insumo archivado'
+                    : 'Insumo restaurado al almacén'
+                );
+              }}
+              onDeleteIngredient={async (ingredientId) => {
+                const deleted = await deleteIngredient(ingredientId);
+                if (deleted) {
+                  showToast('Insumo eliminado del almacén');
+                }
+              }}
             />
           ) : (
             <CashbookScreen
@@ -337,6 +367,9 @@ function MigajaAppRoot() {
       <QuickActionBottomSheet
         open={showQuickActions}
         onDismiss={() => setShowQuickActions(false)}
+        onQuoteOrder={() => {
+          setRecipePickerMode('QUOTE');
+        }}
         onBakeBatch={() => {
           if (uiState.rawRecipes.length === 0) {
             setCurrentTab(MigajaTab.RECIPES);
@@ -345,11 +378,12 @@ function MigajaAppRoot() {
             setCurrentTab(MigajaTab.RECIPES);
             setSelectedRecipeId(uiState.rawRecipes[0].recipe.id);
           } else {
-            setShowBakePickerDialog(true);
+            setRecipePickerMode('BAKE');
           }
         }}
         onBuyIngredient={() => {
-          if (uiState.ingredients.length === 0) {
+          const hasActive = uiState.ingredients.some((i) => !i.isArchived);
+          if (!hasActive) {
             setCurrentTab(MigajaTab.PANTRY);
             setShowQuickCreateIngredient(true);
           } else {
@@ -359,32 +393,70 @@ function MigajaAppRoot() {
         onRecordCash={() => setCashDialogInitialSale(true)}
       />
 
-      {showBakePickerDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#FBF8F3] border-[1.5px] border-[#4A2511] p-5 shadow-xl">
-            <h2 className="font-display text-lg font-semibold text-[#4A2511] mb-3">
-              ¿Qué receta vas a hornear?
+      {recipePickerMode !== null && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setRecipePickerMode(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-[#FBF8F3] border-[1.5px] border-[#4A2511] p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="font-display text-lg font-semibold text-[#4A2511] mb-1">
+              {recipePickerMode === 'QUOTE'
+                ? '¿Qué pedido quieres cotizar?'
+                : '¿Qué receta vas a hornear?'}
             </h2>
-            <div className="space-y-2 max-h-72 overflow-y-auto">
-              {uiState.rawRecipes.map((r) => (
+            {recipePickerMode === 'QUOTE' && (
+              <p className="text-xs text-[#7A523B] mb-3">
+                Elige una receta para ajustar unidades, peso por unidad (g) y copiar la lista de ingredientes.
+              </p>
+            )}
+            {uiState.rawRecipes.length === 0 ? (
+              <div className="space-y-3 mt-2">
+                <p className="text-sm text-[#7A523B]">
+                  Aún no tienes recetas guardadas. Crea tu primera receta para poder cotizar y escalar pedidos.
+                </p>
                 <button
-                  key={r.recipe.id}
                   type="button"
                   onClick={() => {
-                    setShowBakePickerDialog(false);
+                    setRecipePickerMode(null);
                     setCurrentTab(MigajaTab.RECIPES);
-                    setSelectedRecipeId(r.recipe.id);
+                    setIsCreatingRecipe(true);
                   }}
-                  className="w-full text-left px-3.5 py-2.5 min-h-[44px] rounded-xl border-[1.5px] border-[#4A2511]/40 bg-white text-sm font-semibold text-[#4A2511] hover:bg-[#F5EDE0] cursor-pointer"
+                  className="w-full min-h-[44px] rounded-xl bg-[#4A2511] text-white text-sm font-bold hover:bg-[#3A1C0D] cursor-pointer"
                 >
-                  {r.recipe.name} ({r.recipe.baseYield} {r.recipe.yieldUnitName})
+                  Crear primera receta
                 </button>
-              ))}
-            </div>
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-72 overflow-y-auto mt-2">
+                {uiState.recipeBreakdowns.map((bd) => (
+                  <button
+                    key={bd.recipeId}
+                    type="button"
+                    onClick={() => {
+                      setRecipePickerMode(null);
+                      setCurrentTab(MigajaTab.RECIPES);
+                      setSelectedRecipeId(bd.recipeId);
+                    }}
+                    className="w-full text-left px-3.5 py-2.5 min-h-[44px] rounded-xl border-[1.5px] border-[#4A2511]/40 bg-white hover:bg-[#F5EDE0] cursor-pointer"
+                  >
+                    <div className="text-sm font-semibold text-[#4A2511]">
+                      {bd.recipeName}
+                    </div>
+                    <div className="text-xs text-[#7A523B] tabular-nums">
+                      Base: {bd.baseYield} {bd.yieldUnitName} · ~
+                      {Math.round(bd.basePortionWeightGrams)} g c/u
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="flex justify-end mt-4">
               <button
                 type="button"
-                onClick={() => setShowBakePickerDialog(false)}
+                onClick={() => setRecipePickerMode(null)}
                 className="px-4 py-2 min-h-[40px] rounded-xl text-sm font-semibold text-[#7A523B] hover:bg-[#F5EDE0] cursor-pointer"
               >
                 Cerrar

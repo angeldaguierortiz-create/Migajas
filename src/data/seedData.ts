@@ -64,12 +64,15 @@ export function buildShareableBackupSummary(params: {
   recipesWithIngredients.forEach((r) => {
     const bd = RecipeCostCalculator.calculate(r);
     lines.push(
-      `- ${r.recipe.name} (${r.recipe.baseYield} ${r.recipe.yieldUnitName}) | Costo: $${bd.totalProductionCostUsd.toFixed(2)} | Sugerido: $${bd.suggestedBatchPriceUsd.toFixed(2)}`
+      `- ${r.recipe.name} (${r.recipe.baseYield} ${r.recipe.yieldUnitName} · ~${UnitConverter.formatPortionWeightShort(
+        bd.basePortionWeightGrams
+      )} c/u) | Costo: $${bd.totalProductionCostUsd.toFixed(2)} | Sugerido: $${bd.suggestedBatchPriceUsd.toFixed(2)}`
     );
   });
 
-  lines.push('', `ALMACÉN (${ingredients.length} insumos):`);
-  ingredients.forEach((i) => {
+  const activeIngredients = ingredients.filter((i) => !i.isArchived);
+  lines.push('', `ALMACÉN (${activeIngredients.length} insumos):`);
+  activeIngredients.forEach((i) => {
     lines.push(`- ${i.name}: ${UnitConverter.formatBaseQuantity(i.currentStockBase, i.kind)}`);
   });
 
