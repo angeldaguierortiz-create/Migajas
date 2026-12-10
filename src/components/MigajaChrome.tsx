@@ -552,6 +552,12 @@ export const AccountDialog: React.FC<AccountDialogProps> = ({
             <PWAInstallButton />
           </div>
         )}
+
+        <div className="mt-4 pt-3 border-t border-[#E4D5C3] text-center">
+          <p className="text-[11px] text-[#7A523B] leading-snug">
+            Migaja — Desserts Factory · © 2026 Angel D. Ortiz · Todos los derechos reservados
+          </p>
+        </div>
       </div>
     </div>
   );
